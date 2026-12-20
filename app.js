@@ -100,17 +100,17 @@ function zuBase64(inhalt) {
 }
 
 async function schreibe(pfad, inhalt, nachricht) {
-  if (DEMO) { Q.tree[pfad] = pfad; DEMO_SPEICHER[pfad] = inhalt; return; }
+  if (DEMO) { Q.tree[pfad] = pfad; DEMO_SPEICHER[pfad] = inhalt; seitenVeraltet(); return; }
   const body = { message: nachricht || 'Atelier-App: ' + pfad, content: await zuBase64(inhalt) };
   if (Q.tree[pfad]) body.sha = Q.tree[pfad];
   const r = await gh('PUT', `${repoPfad()}/contents/${pfadUrl(pfad)}`, body);
-  Q.tree[pfad] = r.content.sha; LS.set('tree', JSON.stringify(Q.tree));
+  Q.tree[pfad] = r.content.sha; LS.set('tree', JSON.stringify(Q.tree)); seitenVeraltet();
   idb.set(r.content.sha, inhalt instanceof Blob ? inhalt : new Blob([inhalt]));
 }
 async function loesche(pfad, nachricht) {
   if (!Q.tree[pfad]) return;
   if (!DEMO) await gh('DELETE', `${repoPfad()}/contents/${pfadUrl(pfad)}`, { message: nachricht || 'Atelier-App: löschen ' + pfad, sha: Q.tree[pfad] });
-  delete Q.tree[pfad]; LS.set('tree', JSON.stringify(Q.tree));
+  delete Q.tree[pfad]; LS.set('tree', JSON.stringify(Q.tree)); seitenVeraltet();
 }
 const DEMO_SPEICHER = {};
 
@@ -135,7 +135,7 @@ async function ladeAlles() {
   GESCHMACK = (await jsonVon('stil/geschmackstest.json')) || { favoriten: [] };
   AUSWAHL = Object.assign({ hooks: {}, varianten: {} }, await jsonVon('stil/auswahl.json'));
   HERZEN = Object.assign({ herzen: [] }, await jsonVon('stil/inspo-herzen.json'));
-  geladenUm = Date.now();
+  geladenUm = Date.now(); seitenVeraltet();
 }
 
 function allePieces() {
@@ -172,7 +172,9 @@ const bild = (pfad, stil = '', klasse = '', extra = '') => `<div class="i ${klas
 // Look: 'farbig' (heller Hauch der Piece-Farbe), 'creme' (Papier) oder 'dunkel' (Entwurf 4)
 const THEMEN = { farbig: 'Farbig', creme: 'Creme', dunkel: 'Dunkel' };
 const thema = () => new URLSearchParams(location.search).get('thema') || LS.get('thema') || 'farbig';
+let FARBE_JETZT = ['#FF6A13', false];
 const setzeFarbe = (acc, stilSeite = false) => {
+  FARBE_JETZT = [acc, stilSeite];
   const t = thema(), hell = stilSeite || t !== 'dunkel';
   document.documentElement.style.setProperty('--acc', acc);
   document.body.classList.toggle('hell', hell);
@@ -504,7 +506,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 7</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 8</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -513,19 +515,53 @@ function setup() {
 /* ---------- Router ---------- */
 const ROUTEN = { '': start, piece, archiv, ideen, stil, setup };
 let aktuelleRoute = '';
+/* Seiten bleiben nach dem ersten Aufbau im Hintergrund liegen (wie Tabs einer echten App):
+   Wechsel ist sofort da, Bilder müssen nicht neu dekodiert werden. Nach Änderungen an den
+   Daten werden sie neu gebaut. Pro Seitentyp eine Seite (eine Piece-Seite zur Zeit). */
+const SEITEN = new Map();
+let sichtbar = null;
+function seitenVeraltet() {
+  for (const [k, s] of SEITEN) { if (s === sichtbar) s.alt = true; else { s.el.remove(); SEITEN.delete(k); } }
+}
 async function zeige() {
   const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
   if (!Q.cfg && !DEMO && name !== 'setup') { location.hash = '#/setup'; return; }
   const fn = ROUTEN[name] || start;
   aktuelleRoute = name || 'start';
-  app.innerHTML = fn(arg ? decodeURIComponent(arg) : undefined);
+  const schluessel = aktuelleRoute, wert = arg ? decodeURIComponent(arg) : undefined;
+  if (sichtbar) sichtbar.scroll = window.scrollY;
+  $$('#app > :not(.seite)').forEach(e => e.remove());
+  let s = SEITEN.get(schluessel);
+  const neu = !s || s.alt || s.arg !== wert || zeige.halten;
+  if (!s) { s = { el: document.createElement('div') }; s.el.className = 'seite'; app.appendChild(s.el); SEITEN.set(schluessel, s); }
+  for (const x of SEITEN.values()) x.el.hidden = x !== s;
+  sichtbar = s;
+  if (neu) {
+    s.el.innerHTML = fn(wert); s.arg = wert; s.alt = false; s.farbe = FARBE_JETZT;
+    if (!zeige.halten) s.scroll = 0;
+    fuelleBilder(s.el);
+  } else setzeFarbe(...s.farbe);
   $('#nav').hidden = name === 'setup';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (name === 'piece' ? 'start' : aktuelleRoute)));
-  fuelleBilder();
-  if (name !== 'ideen' || !zeige.halten) window.scrollTo(0, 0);
+  window.scrollTo(0, s.scroll || 0);
   zeige.halten = false;
 }
 window.addEventListener('hashchange', zeige);
+// Körnung einmal als kleines Bild berechnen statt als SVG-Filter (spart Rechenzeit beim Scrollen)
+(function koernung() {
+  try {
+    const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+    const x = c.getContext('2d'), d = x.createImageData(n, n);
+    for (let k = 0; k < d.data.length; k += 4) { const v = Math.random() * 255 | 0; d.data[k] = d.data[k + 1] = d.data[k + 2] = v; d.data[k + 3] = 255; }
+    x.putImageData(d, 0, 0);
+    $('.grain').style.backgroundImage = `url(${c.toDataURL('image/png')})`;
+  } catch (e) {}
+})();
+// Tabs reagieren schon beim Antippen, nicht erst beim Loslassen
+$('#nav').addEventListener('pointerdown', e => {
+  const a = e.target.closest('a[href]'); if (!a || e.button > 0) return;
+  if (location.hash !== a.getAttribute('href')) location.hash = a.getAttribute('href');
+});
 
 /* ---------- Aktionen ---------- */
 app.addEventListener('input', e => { if (e.target.id === 'ideeText') ideeEntwurf.text = e.target.value; });
@@ -541,7 +577,7 @@ document.addEventListener('click', async e => {
   try {
     if (akt === 'neu-laden') { toast('lädt …'); await ladeAlles(); zeige(); toast('aktuell'); }
     else if (akt === 'filter') { archivFilter = knopf.dataset.f; zeige(); }
-    else if (akt === 'thema') { LS.set('thema', knopf.dataset.t); zeige(); toast('Look: ' + THEMEN[knopf.dataset.t]); }
+    else if (akt === 'thema') { LS.set('thema', knopf.dataset.t); seitenVeraltet(); zeige.halten = true; zeige(); toast('Look: ' + THEMEN[knopf.dataset.t]); }
     else if (akt === 'idee-zu') { ideeEntwurf.passtZu = knopf.dataset.id; }
     else if (akt === 'sprechen') sprechen(knopf);
     else if (akt === 'idee-bild') {

@@ -223,3 +223,9 @@ a.neu-inspo{display:block;text-decoration:none;color:inherit;margin-top:22px}
 .frage{padding-bottom:10px;border-bottom:1px solid var(--linie,#222)}
 .eingabe.klein{padding:12px;border-radius:18px}
 .eingabe.klein textarea{min-height:70px}
+
+/* ---------- Tempo ---------- */
+.grain{will-change:transform;transform:translateZ(0);background-size:128px 128px}
+.nav a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+a,button{touch-action:manipulation}
+.seite[hidden]{display:none}
