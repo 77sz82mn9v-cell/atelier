@@ -139,9 +139,11 @@ async function ladeAlles() {
 }
 
 function allePieces() {
-  const aus = IDEEN.filter(i => i.zumPiece).map(i => ({
+  // Ideen, aus denen Claude schon ein Piece gebaut hat (Feld ausIdee), nicht doppelt zeigen
+  const gebaut = new Set(D.pieces.map(p => p.ausIdee).filter(Boolean));
+  const aus = IDEEN.filter(i => i.zumPiece && !gebaut.has(i.id)).map(i => ({
     id: 'idee-' + i.id, name: kurzName(i.text), zusatz: '', farbe: '#B98BFF', farbname: 'Lila',
-    status: 'Idee', naechsterSchritt: 'Claude macht daraus beim nächsten Mal ein richtiges Piece',
+    status: 'Idee', naechsterSchritt: 'Claude baut es morgen früh um 8 zum richtigen Piece aus',
     titelbild: i.bild || null, idee: i.text, ausIdee: i, geaendert: (i.datum || '').slice(0, 10)
   }));
   return [...D.pieces, ...aus];
@@ -502,7 +504,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 6</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 7</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
