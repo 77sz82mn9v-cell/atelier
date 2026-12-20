@@ -117,6 +117,8 @@ const DEMO_SPEICHER = {};
 /* ---------- Daten ---------- */
 let D = { pieces: [], kollektionen: [], stil: {} };
 let IDEEN = [], STILBILDER = [], GESCHMACK = { favoriten: [] }, AUFTRAEGE = [];
+// Deine Auswahl in der App (Hook, Variante) und Herzen bei den täglichen Inspos
+let AUSWAHL = { hooks: {}, varianten: {} }, HERZEN = { herzen: [] };
 let geladenUm = 0;
 
 async function ladeAlles() {
@@ -131,6 +133,8 @@ async function ladeAlles() {
   STILBILDER = (await lies(/^stil\/bilder\/[^/]+\.json$/)).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
   AUFTRAEGE = await lies(/^auftraege\/[^/]+\.json$/);
   GESCHMACK = (await jsonVon('stil/geschmackstest.json')) || { favoriten: [] };
+  AUSWAHL = Object.assign({ hooks: {}, varianten: {} }, await jsonVon('stil/auswahl.json'));
+  HERZEN = Object.assign({ herzen: [] }, await jsonVon('stil/inspo-herzen.json'));
   geladenUm = Date.now();
 }
 
@@ -252,6 +256,7 @@ function collage(bilder, texte = []) {
 }
 
 /* ---------- Bildschirme ---------- */
+const neueInspos = () => { const a = D.inspos || []; if (!a.length) return 0; const t = a.map(i => i.datum).sort().pop(); const h = new Set(HERZEN.herzen || []); return a.filter(i => i.datum === t && !h.has(i.id)).length; };
 function start() {
   const p = aktuellesPiece();
   const alle = allePieces();
@@ -274,6 +279,7 @@ function start() {
     </div>
   </div>` : `<p class="txt" style="margin-top:30px">Noch keine Pieces. Sprich eine Idee ein – Claude macht daraus ein Piece.</p>`}
   <div class="band syne"><span>${bandText}</span></div>
+  ${neueInspos() ? `<a class="naechster neu-inspo" href="#/stil"><div class="mono acc">heute neu</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos()} Inspos warten auf dein ♥ →</div></a>` : ''}
   <div class="mono grau" style="margin-top:26px">alle pieces · nächster schritt</div>
   <div class="liste-pieces">${alle.map(x => `
     <a class="pz" href="#/piece/${esc(x.id)}"><div class="th" data-bild="${esc(x.titelbild || '')}" style="outline:2px solid ${esc(x.farbe)};outline-offset:2px"></div>
@@ -292,6 +298,8 @@ function piece(id) {
   const shoot = p.shooting || {};
   const v = p.video;
   const dazu = IDEEN.filter(i => i.passtZu === p.id);
+  const gew = AUSWAHL.varianten[p.id] || p.gewaehlt;
+  const hookWahl = AUSWAHL.hooks[p.id];
   let n = 0; const sek = t => `<div class="mono">${nr2(++n)} / ${t}</div>`;
   return `${drip(1)}
   <div class="top"><a class="mono" href="#/archiv">← archiv</a><span class="mono">${esc(p.farbname || '')}</span></div>
@@ -311,11 +319,11 @@ function piece(id) {
     ${(p.fragen || []).length ? `<div class="mono acc" style="margin-top:18px">offene fragen</div>${p.fragen.map((f, k) => `<div class="frage"><b>${k + 1}</b><span>${esc(f)}</span></div>`).join('')}` : ''}
   </section>
 
-  <section class="sek">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${p.gewaehlt ? '' : ' — wähl eine'}` : 'varianten')}
+  <section class="sek">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew ? '' : ' — tipp eine an'}` : 'varianten')}
     ${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
-      <div class="var ${p.gewaehlt === x.kurz ? 'gew' : ''}">
+      <div class="var ${gew === x.kurz ? 'gew' : ''}" data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}">
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">+ gen</span></div>`}
-        <div class="vt">${esc(x.kurz)}${p.gewaehlt === x.kurz ? ' ✓' : ''}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
+        <div class="vt">${esc(x.kurz)}${gew === x.kurz ? ' ✓ deine' : ''}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
       </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach dem Konzept: 3 klar unterschiedliche Bilder.</div>`}
     ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
   </section>
@@ -333,9 +341,10 @@ function piece(id) {
 
   <section class="sek">${sek('video-ablauf')}
     ${v ? `
-      ${(v.hooks || []).map((h, k) => `<div class="mono grau" style="margin-top:12px">hook ${v.hooks.length > 1 ? k + 1 : ''}</div><div class="hook">„${esc(h)}“</div>`).join('')}
+      ${(v.hooks || []).length > 1 ? `<div class="mono acc" style="margin-top:12px">${hookWahl == null ? 'hooks — tipp deinen an' : 'dein hook'}</div>` : ''}
+      ${(v.hooks || []).map((h, k) => `<button class="hookwahl ${hookWahl === k ? 'gew' : ''} ${hookWahl != null && hookWahl !== k ? 'weg' : ''}" data-akt="hook" data-id="${esc(p.id)}" data-k="${k}"><span class="mono">${hookWahl === k ? '✓' : k + 1}</span><span class="hook">„${esc(h)}“</span></button>`).join('')}
       ${v.laenge || v.hinweis ? `<p class="txt grau">${esc([v.laenge, v.hinweis].filter(Boolean).join(' · '))}</p>` : ''}
-      <div class="zeitlinie">${(v.ablauf || []).map(a => `<div class="zt"><div class="z">${esc(a.zeit)}</div><div class="t">${esc(a.titel)}</div><p>${esc(a.text)}</p></div>`).join('')}</div>
+      <div class="zeitlinie">${(v.ablauf || []).map(a => `<div class="zt"><div class="z">${esc(a.zeit)}</div><div class="t">${esc(a.titel)}</div>${a.text ? `<p>${esc(a.text)}</p>` : ''}${(a.punkte || []).length ? `<ul class="punkte">${a.punkte.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${a.imBild ? `<div class="imbild">▣ im bild: ${esc(a.imBild)}</div>` : ''}</div>`).join('')}</div>
       ${v.warum ? `<div class="karte"><div class="kt">warum so</div><p>${esc(v.warum)}</p></div>` : ''}
       ${v.requisite ? `<div class="karte"><div class="kt">requisite</div><p>${esc(v.requisite)}</p></div>` : ''}
       ${v.caption ? `<div class="mono grau" style="margin-top:12px">caption: ${esc(v.caption)}</div>` : ''}
@@ -454,6 +463,7 @@ function stil() {
     ${(s.merkmale || []).map(m => `<div class="merkmal"><div class="t">${esc(m.titel)}</div>${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>`).join('')}
     ${(s.stichworte || []).length ? `<div class="chips">${s.stichworte.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div>` : ''}
   </section>
+  ${inspoTage()}
   ${test ? `<section class="sek"><div class="mono">geschmackstest · ${favs.size} ♥</div>
     <div class="syne" style="font-size:26px;line-height:.95;margin-top:8px">${esc(test.titel)}</div>
     <p class="txt">Tipp aufs Herz bei allem, was du geil findest. Aufs Bild tippen = groß ansehen.</p>
@@ -461,6 +471,18 @@ function stil() {
       <div class="tb ${favs.has(b.nr) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.nr + ' – ' + b.text)}">
         <span class="n">${b.nr}</span><button class="h" data-akt="fav" data-nr="${b.nr}" aria-label="favorit ${b.nr}">${favs.has(b.nr) ? '♥' : '♡'}</button></div>`).join('')}</div>
   </section>` : ''}`;
+}
+
+function inspoTage() {
+  const alle = D.inspos || []; if (!alle.length) return '';
+  const herz = new Set(HERZEN.herzen || []);
+  const tage = [...new Set(alle.map(i => i.datum))].sort().reverse();
+  return tage.map((t, k) => { const liste = alle.filter(i => i.datum === t);
+    return `<section class="sek" ${k === 0 ? 'id="neu"' : ''}><div class="mono">${k === 0 ? 'neue inspos' : 'inspos'} · ${datumKurz(t)} · ${liste.filter(i => herz.has(i.id)).length} ♥</div>
+    ${k === 0 ? `<p class="txt">Jeden Tag neue von Claude – crazy, aber tragbar. Herz = mehr davon.</p>` : ''}
+    <div class="test">${liste.map((b, n) => `
+      <div class="tb ${herz.has(b.id) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.text || '')}">
+        <span class="n">${n + 1}</span><button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${n + 1}">${herz.has(b.id) ? '♥' : '♡'}</button></div>`).join('')}</div></section>`; }).join('');
 }
 
 function setup() {
@@ -541,6 +563,23 @@ document.addEventListener('click', async e => {
       $$('.sek .mono').forEach(m => { if (m.textContent.startsWith('geschmackstest')) m.textContent = `geschmackstest · ${s.size} ♥`; });
       clearTimeout(knopf._t); favSpeichern();
     }
+    else if (akt === 'herz') {
+      e.stopPropagation();
+      const id = knopf.dataset.id; const s = new Set(HERZEN.herzen || []);
+      s.has(id) ? s.delete(id) : s.add(id);
+      HERZEN = { herzen: [...s].sort(), geaendert: new Date().toISOString() };
+      knopf.closest('.tb').classList.toggle('fav', s.has(id)); knopf.textContent = s.has(id) ? '♥' : '♡';
+      spaeter('herzen', () => schreibe('stil/inspo-herzen.json', JSON.stringify(HERZEN, null, 2), 'Atelier-App: Inspo-Herzen'));
+    }
+    else if (akt === 'hook' || akt === 'variante') {
+      const art = akt === 'hook' ? 'hooks' : 'varianten', id = knopf.dataset.id;
+      const wert = akt === 'hook' ? Number(knopf.dataset.k) : knopf.dataset.k;
+      if (AUSWAHL[art][id] === wert) delete AUSWAHL[art][id]; else AUSWAHL[art][id] = wert;
+      AUSWAHL.geaendert = new Date().toISOString();
+      zeige.halten = true; zeige();
+      spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl'));
+      toast(AUSWAHL[art][id] == null ? 'Auswahl aufgehoben' : (akt === 'hook' ? 'Hook gewählt' : 'Variante ' + wert + ' gewählt'));
+    }
     else if (akt === 'stil-bild') {
       const f = await waehleBild(); if (!f) return;
       toast('lädt hoch …', 9000);
@@ -571,6 +610,8 @@ document.addEventListener('click', async e => {
   }
 });
 
+const timer = {};
+function spaeter(name, fn) { clearTimeout(timer[name]); timer[name] = setTimeout(() => fn().catch(err => toast('Nicht gespeichert: ' + err.message, 5000)), 1200); }
 let favTimer;
 function favSpeichern() {
   clearTimeout(favTimer);
