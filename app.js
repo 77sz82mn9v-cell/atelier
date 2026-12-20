@@ -411,8 +411,9 @@ function piece(id) {
     ${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
       <div class="var ${gew === x.kurz ? 'gew' : ''}" data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}">
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">+ gen</span></div>`}
-        <div class="vt">${esc(x.kurz)}${gew === x.kurz ? ' ✓ deine' : ''}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
+        <div class="vt">${esc(x.kurz)}${gew === x.kurz ? ' ✓ deine' : ' · tippen = wählen'}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
       </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach dem Konzept: 3 klar unterschiedliche Bilder.</div>`}
+    ${gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>Variante ${esc(gew)} ist deine Wahl – gespeichert. Damit geht's weiter.<br><span class="mono grau">Nochmal antippen = abwählen. Bild antippen = groß ansehen.</span></span></div>` : ''}
     ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
     ${(p.varianten || []).some(x => x.bild) ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'varianten-neu')
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
@@ -587,6 +588,7 @@ function ichSektion() {
   const fertig = fr.filter((f, k) => antw(k)).length;
   return `<section class="sek" id="ich"><div class="mono">ich · person + positionierung</div>
     ${ich.stand ? `<div class="mono grau" style="margin-top:6px">${esc(ich.stand)}</div>` : ''}
+    ${(ich.bilder || []).length ? `<div class="reihe" style="margin-top:12px;flex-wrap:nowrap">${ich.bilder.map((b, k) => bild(b, `position:relative;flex:1;height:200px;border-radius:10px;transform:rotate(${k % 2 ? 3 : -3}deg);cursor:zoom-in`, '', `data-lupe="${esc(b)}"`)).join('')}</div>` : ''}
     ${(ich.punkte || []).map(m => `<div class="merkmal"><div class="t">${esc(m.titel)}</div>${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>`).join('')}
     ${fr.length ? `<div class="mono acc" style="margin-top:18px">fragen an dich · ${fertig} von ${fr.length} beantwortet</div>${fr.map((f, k) => { const a = antw(k);
       return `<div class="frage ${a ? 'ok' : ''}"><b>${a ? '✓' : k + 1}</b><div class="fi"><span>${esc(f)}</span>
@@ -624,7 +626,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 13</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 14</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -702,6 +704,9 @@ app.addEventListener('change', async e => {
 });
 
 document.addEventListener('click', async e => {
+  // Varianten-Bild antippen = groß ansehen (der Text darunter wählt die Variante)
+  const vbild = e.target.closest('.var [data-lupe]');
+  if (vbild && Q.tree[vbild.dataset.lupe]) { lupe(vbild.dataset.lupe, vbild.dataset.lupetext); return; }
   const knopf = e.target.closest('[data-akt]');
   if (!knopf) {
     const l = e.target.closest('[data-lupe]'); if (l && (l.dataset.voll || Q.tree[l.dataset.lupe])) lupe(l.dataset.lupe, l.dataset.lupetext);

@@ -262,3 +262,4 @@ a,button{touch-action:manipulation}
 .bausteine{margin:10px 0}.bausteine .chip{cursor:pointer;font:inherit;font-family:"Space Mono",monospace;font-size:12px}
 .bausteine .chip.an{background:var(--acc);color:#0d0d0d;border-color:var(--acc)}
 .gruppe-titel{margin-top:22px;color:var(--acct)}
+.gewaehlt-ok{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--karte);border:2px solid var(--acc);font-size:15px;line-height:1.35}.gewaehlt-ok b{color:var(--acct);font-size:20px}
