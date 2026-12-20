@@ -297,7 +297,7 @@ function piece(id) {
   const mb = p.moodboard || {};
   const shoot = p.shooting || {};
   const v = p.video;
-  const dazu = IDEEN.filter(i => i.passtZu === p.id);
+  const dazu = IDEEN.filter(i => i.passtZu === p.id && i.frage == null);
   const gew = AUSWAHL.varianten[p.id] || p.gewaehlt;
   const hookWahl = AUSWAHL.hooks[p.id];
   let n = 0; const sek = t => `<div class="mono">${nr2(++n)} / ${t}</div>`;
@@ -316,7 +316,13 @@ function piece(id) {
   <section class="sek">${sek('ursprung + konzept')}
     ${p.idee ? `<p class="txt">${esc(p.idee)}</p>` : ''}
     ${p.konzept ? `<div class="ser zitat">„${esc(p.konzept)}“</div>${p.konzeptStatus ? `<div class="mono grau" style="margin-top:8px">${esc(p.konzeptStatus)}</div>` : ''}` : `<div class="leer-hinweis">Konzept folgt.</div>`}
-    ${(p.fragen || []).length ? `<div class="mono acc" style="margin-top:18px">offene fragen</div>${p.fragen.map((f, k) => `<div class="frage"><b>${k + 1}</b><span>${esc(f)}</span></div>`).join('')}` : ''}
+    ${(p.fragen || []).length ? (() => {
+      const antw = k => IDEEN.filter(i => i.passtZu === p.id && i.frage === k && i.frageText === p.fragen[k])[0];
+      const fertig = p.fragen.filter((f, k) => antw(k)).length;
+      return `<div class="mono acc" style="margin-top:18px">offene fragen · ${fertig} von ${p.fragen.length} beantwortet</div>${p.fragen.map((f, k) => { const a = antw(k);
+        return `<div class="frage ${a ? 'ok' : ''}"><b>${a ? '✓' : k + 1}</b><div class="fi"><span>${esc(f)}</span>
+          ${a ? `<div class="antwort">„${esc(a.text)}“</div>` : ''}
+          <div class="antwortbox" id="ab-${k}"><button class="puff sm ${a ? 'ghost' : ''}" data-akt="frage-auf" data-k="${k}">${a ? 'ändern' : 'antworten'}</button></div></div></div>`; }).join('')}`; })() : ''}
   </section>
 
   <section class="sek">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew ? '' : ' — tipp eine an'}` : 'varianten')}
@@ -496,7 +502,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 5</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 6</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -580,6 +586,27 @@ document.addEventListener('click', async e => {
       spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl'));
       toast(AUSWAHL[art][id] == null ? 'Auswahl aufgehoben' : (akt === 'hook' ? 'Hook gewählt' : 'Variante ' + wert + ' gewählt'));
     }
+    else if (akt === 'frage-auf') {
+      const k = knopf.dataset.k, p = findePiece(location.hash.split('/')[2]); if (!p) return;
+      const alt = IDEEN.filter(i => i.passtZu === p.id && i.frage === Number(k) && i.frageText === p.fragen[k])[0];
+      $('#ab-' + k).innerHTML = `<div class="eingabe klein"><textarea id="antw-${k}" rows="3" placeholder="sag's einfach …">${esc(alt ? alt.text : '')}</textarea>
+        <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="antw-${k}">🎙 sprechen</button>
+        <button class="puff sm" data-akt="antwort-speichern" data-k="${k}">speichern</button></div></div>`;
+      const f = $('#antw-' + k); f.focus();
+      if (window.SpeechRecognition || window.webkitSpeechRecognition) sprechen($(`[data-feld="antw-${k}"]`));
+    }
+    else if (akt === 'antwort-speichern') {
+      if (erkennung) erkennung.stop();
+      const k = Number(knopf.dataset.k), p = findePiece(location.hash.split('/')[2]); if (!p) return;
+      const text = ($('#antw-' + k).value || '').trim(); if (!text) { toast('Erst etwas sagen'); return; }
+      knopf.disabled = true; knopf.textContent = 'speichert …';
+      const alt = IDEEN.filter(i => i.passtZu === p.id && i.frage === k && i.frageText === p.fragen[k])[0];
+      const id = alt ? alt.id : neueId(), pfad = alt ? alt._pfad : `ideen/${id}.json`;
+      const eintrag = { id, text, datum: new Date().toISOString(), bild: null, passtZu: p.id, zumPiece: false, frage: k, frageText: p.fragen[k] };
+      await schreibe(pfad, JSON.stringify(eintrag, null, 2), 'Atelier-App: Antwort auf Frage ' + (k + 1));
+      IDEEN = [Object.assign(eintrag, { _pfad: pfad }), ...IDEEN.filter(i => i._pfad !== pfad)];
+      toast('Antwort gespeichert ✦'); zeige.halten = true; zeige();
+    }
     else if (akt === 'stil-bild') {
       const f = await waehleBild(); if (!f) return;
       toast('lädt hoch …', 9000);
@@ -634,7 +661,8 @@ async function ideeSpeichern(knopf) {
 /* Spracheingabe: Safari-Spracherkennung, sonst Diktier-Taste der Tastatur */
 let erkennung = null;
 function sprechen(knopf) {
-  const feld = $('#ideeText');
+  const feld = knopf.dataset.feld ? $('#' + knopf.dataset.feld) : $('#ideeText');
+  const istIdee = feld && feld.id === 'ideeText';
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (erkennung) { erkennung.stop(); return; }
   if (!SR) { feld.focus(); toast('Tipp auf das Mikro auf deiner Tastatur und sprich'); return; }
@@ -643,7 +671,7 @@ function sprechen(knopf) {
   const basis = feld.value ? feld.value.replace(/\s*$/, ' ') : '';
   r.onresult = ev => {
     let t = ''; for (let k = 0; k < ev.results.length; k++) t += ev.results[k][0].transcript;
-    feld.value = basis + t; ideeEntwurf.text = feld.value;
+    feld.value = basis + t; if (istIdee) ideeEntwurf.text = feld.value;
   };
   r.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { feld.focus(); toast('Mikro nicht erlaubt – nutz das Mikro auf der Tastatur'); } };
   r.onend = () => { erkennung = null; knopf.textContent = '🎙 sprechen'; };

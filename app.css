@@ -214,3 +214,12 @@ body.hell .nav a.on{color:#000}
 .punkte li:before{content:"–";position:absolute;left:0;color:var(--acct)}
 .imbild{font-family:'Space Mono',monospace;font-size:10px;letter-spacing:.06em;text-transform:uppercase;margin-top:6px;color:var(--acct)}
 a.neu-inspo{display:block;text-decoration:none;color:inherit;margin-top:22px}
+
+/* ---------- Fragen direkt beantworten ---------- */
+.frage .fi{flex:1;min-width:0}
+.frage .antwortbox{margin-top:8px}
+.frage .antwort{font-family:'Instrument Serif',serif;font-style:italic;font-size:19px;line-height:1.15;margin-top:6px}
+.frage.ok>.fi>span{opacity:.6}
+.frage{padding-bottom:10px;border-bottom:1px solid var(--linie,#222)}
+.eingabe.klein{padding:12px;border-radius:18px}
+.eingabe.klein textarea{min-height:70px}
