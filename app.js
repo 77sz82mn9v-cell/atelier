@@ -1,0 +1,647 @@
+'use strict';
+/* Atelier – private Design-App. Inhalte liegen im privaten Repo (atelier-daten),
+   dieser Code enthält keine Inhalte. Claude pflegt atelier.json, die App schreibt
+   nur in ideen/, stil/, uploads/ und auftraege/. */
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = {
+  get: k => localStorage.getItem('atelier.' + k),
+  set: (k, v) => localStorage.setItem('atelier.' + k, v),
+  del: k => localStorage.removeItem('atelier.' + k)
+};
+const STATI = ['Idee', 'Konzept', 'Moodboard', 'Visual', 'Shooting', 'Video', 'in Arbeit', 'fertig'];
+const RAW = 'application/vnd.github.raw';
+const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname);
+const app = $('#app');
+
+/* ---------- Zwischenspeicher (IndexedDB) ---------- */
+const idb = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('atelier', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('blobs');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('blobs', mode); const req = fn(t.objectStore('blobs'));
+      t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    get: k => tx('readonly', s => s.get(k)).catch(() => undefined),
+    set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => {})
+  };
+})();
+
+/* ---------- GitHub ---------- */
+const Q = { cfg: null, tree: {}, branch: 'main', online: true };
+const repoPfad = () => `/repos/${Q.cfg.owner}/${Q.cfg.repo}`;
+const pfadUrl = p => p.split('/').map(encodeURIComponent).join('/');
+
+async function gh(method, pfad, body, accept) {
+  const r = await fetch('https://api.github.com' + pfad, {
+    method, cache: 'no-store',
+    headers: Object.assign({
+      Authorization: 'Bearer ' + Q.cfg.token,
+      Accept: accept || 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    let m = t.slice(0, 140); try { m = JSON.parse(t).message; } catch (e) {}
+    const err = new Error(`GitHub ${r.status}: ${m}`); err.status = r.status; throw err;
+  }
+  if (accept === RAW) return r.blob();
+  return r.status === 204 ? null : r.json();
+}
+
+async function ladeBaum() {
+  if (DEMO) { Q.tree = await (await fetch('/_tree', { cache: 'no-store' })).json(); return; }
+  try {
+    const info = await gh('GET', repoPfad());
+    Q.branch = info.default_branch || 'main';
+    let t;
+    try { t = await gh('GET', `${repoPfad()}/git/trees/${Q.branch}?recursive=1`); }
+    catch (e) { if (e.status === 409 || e.status === 404) t = { tree: [] }; else throw e; }
+    Q.tree = {};
+    for (const e of t.tree) if (e.type === 'blob') Q.tree[e.path] = e.sha;
+    LS.set('tree', JSON.stringify(Q.tree)); Q.online = true;
+  } catch (e) {
+    if (e.status === 401 || e.status === 403 || e.status === 404) throw e;
+    Q.tree = JSON.parse(LS.get('tree') || '{}'); Q.online = false;
+  }
+}
+
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', json: 'application/json' };
+async function blobVon(pfad) {
+  const sha = Q.tree[pfad]; if (!sha) return null;
+  const typ = MIME[(pfad.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+  if (DEMO) { const r = await fetch('/daten/' + pfadUrl(pfad), { cache: 'no-store' }); return r.ok ? r.blob() : null; }
+  let b = await idb.get(sha);
+  if (!b) { b = await gh('GET', `${repoPfad()}/git/blobs/${sha}`, null, RAW); idb.set(sha, b); }
+  return new Blob([b], { type: typ });
+}
+async function textVon(pfad) { const b = await blobVon(pfad); return b ? b.text() : null; }
+async function jsonVon(pfad) { try { const t = await textVon(pfad); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
+
+function zuBase64(inhalt) {
+  if (typeof inhalt === 'string') {
+    const bytes = new TextEncoder().encode(inhalt); let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return Promise.resolve(btoa(s));
+  }
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(inhalt); });
+}
+
+async function schreibe(pfad, inhalt, nachricht) {
+  if (DEMO) { Q.tree[pfad] = pfad; DEMO_SPEICHER[pfad] = inhalt; return; }
+  const body = { message: nachricht || 'Atelier-App: ' + pfad, content: await zuBase64(inhalt) };
+  if (Q.tree[pfad]) body.sha = Q.tree[pfad];
+  const r = await gh('PUT', `${repoPfad()}/contents/${pfadUrl(pfad)}`, body);
+  Q.tree[pfad] = r.content.sha; LS.set('tree', JSON.stringify(Q.tree));
+  idb.set(r.content.sha, inhalt instanceof Blob ? inhalt : new Blob([inhalt]));
+}
+async function loesche(pfad, nachricht) {
+  if (!Q.tree[pfad]) return;
+  if (!DEMO) await gh('DELETE', `${repoPfad()}/contents/${pfadUrl(pfad)}`, { message: nachricht || 'Atelier-App: löschen ' + pfad, sha: Q.tree[pfad] });
+  delete Q.tree[pfad]; LS.set('tree', JSON.stringify(Q.tree));
+}
+const DEMO_SPEICHER = {};
+
+/* ---------- Daten ---------- */
+let D = { pieces: [], kollektionen: [], stil: {} };
+let IDEEN = [], STILBILDER = [], GESCHMACK = { favoriten: [] }, AUFTRAEGE = [];
+let geladenUm = 0;
+
+async function ladeAlles() {
+  await ladeBaum();
+  D = (await jsonVon('atelier.json')) || { pieces: [], kollektionen: [], stil: {} };
+  D.pieces = D.pieces || []; D.kollektionen = D.kollektionen || []; D.stil = D.stil || {};
+  const pfade = Object.keys(Q.tree);
+  const lies = async re => (await Promise.all(pfade.filter(p => re.test(p)).map(async p => {
+    const j = await jsonVon(p); return j ? Object.assign(j, { _pfad: p }) : null;
+  }))).filter(Boolean);
+  IDEEN = (await lies(/^ideen\/[^/]+\.json$/)).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  STILBILDER = (await lies(/^stil\/bilder\/[^/]+\.json$/)).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  AUFTRAEGE = await lies(/^auftraege\/[^/]+\.json$/);
+  GESCHMACK = (await jsonVon('stil/geschmackstest.json')) || { favoriten: [] };
+  geladenUm = Date.now();
+}
+
+function allePieces() {
+  const aus = IDEEN.filter(i => i.zumPiece).map(i => ({
+    id: 'idee-' + i.id, name: kurzName(i.text), zusatz: '', farbe: '#B98BFF', farbname: 'Lila',
+    status: 'Idee', naechsterSchritt: 'Claude macht daraus beim nächsten Mal ein richtiges Piece',
+    titelbild: i.bild || null, idee: i.text, ausIdee: i, geaendert: (i.datum || '').slice(0, 10)
+  }));
+  return [...D.pieces, ...aus];
+}
+const kurzName = t => { const w = String(t || 'Neue Idee').split(/\s+/).slice(0, 3).join(' '); return w.length > 22 ? w.slice(0, 22) + '…' : w; };
+const findePiece = id => allePieces().find(p => p.id === id);
+const aktuellesPiece = () => findePiece(D.aktuell) || allePieces().find(p => p.status !== 'fertig') || allePieces()[0];
+
+/* ---------- Hilfen fürs Rendern ---------- */
+const DRIPS = [
+  [[8, 26, 16], [24, 48, 20], [60, 62, 22], [85, 30, 16]],
+  [[11, 40, 16], [51, 54, 22], [77, 28, 16]],
+  [[15, 30, 16], [38, 56, 22], [85, 40, 16]],
+  [[10, 34, 16], [33, 58, 22], [64, 24, 16], [82, 44, 16]]
+];
+const drip = (n = 0) => `<div class="drip">${DRIPS[n % DRIPS.length].map(([l, h, w]) => `<i style="left:${l}%;height:${h}px;width:${w}px"></i>`).join('')}</div>`;
+const heute = () => new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+const datumKurz = iso => {
+  if (!iso) return '';
+  const d = new Date(iso); if (isNaN(d)) return esc(iso);
+  const t = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  const zeit = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  return t === 0 ? 'heute · ' + zeit : t === 1 ? 'gestern · ' + zeit : t < 7 ? `vor ${t} tagen` : d.toLocaleDateString('de-DE');
+};
+const bild = (pfad, stil = '', klasse = '', extra = '') => `<div class="i ${klasse}" data-bild="${esc(pfad || '')}" style="${stil}" ${extra}></div>`;
+const setzeFarbe = (acc, hell = false) => {
+  document.documentElement.style.setProperty('--acc', acc);
+  document.body.classList.toggle('hell', hell);
+  $('meta[name=theme-color]').setAttribute('content', hell ? '#E9E4D8' : '#0B0B0B');
+};
+const nr2 = n => String(n).padStart(2, '0');
+
+async function fuelleBilder(wurzel = app) {
+  for (const el of $$('[data-bild]', wurzel)) {
+    const p = el.dataset.bild; el.removeAttribute('data-bild');
+    if (!p || !Q.tree[p]) { el.classList.add('fehlt'); if (!el.textContent.trim() && el.classList.contains('i')) el.textContent = p ? 'bild fehlt noch' : 'kein bild'; continue; }
+    bildUrl(p).then(u => { if (!u) return; if (el.tagName === 'IMG') el.src = u; else el.style.backgroundImage = `url("${u}")`; el.dataset.voll = p; });
+  }
+}
+const URLS = new Map();
+async function bildUrl(p) {
+  if (URLS.has(p)) return URLS.get(p);
+  const pr = blobVon(p).then(b => b ? URL.createObjectURL(b) : null).catch(() => null);
+  URLS.set(p, pr); return pr;
+}
+
+function toast(text, ms = 2600) {
+  $$('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+async function lupe(pfad, text) {
+  const u = await bildUrl(pfad); if (!u) return;
+  const o = document.createElement('div'); o.className = 'lupe';
+  o.innerHTML = `<img src="${u}" alt=""><div class="ser">${esc(text || '')}</div><div class="mono grau" style="margin-top:16px">tippen zum schließen</div>`;
+  o.onclick = () => o.remove(); document.body.appendChild(o);
+}
+
+/* Bild verkleinern, bevor es hochgeladen wird */
+async function verkleinere(datei, max = 1600) {
+  let quelle;
+  try { quelle = await createImageBitmap(datei); }
+  catch (e) { quelle = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(datei); }); }
+  const w = quelle.width, h = quelle.height, f = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * f); c.height = Math.round(h * f);
+  c.getContext('2d').drawImage(quelle, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+function waehleBild() {
+  return new Promise(res => {
+    const inp = $('#datei'); inp.value = '';
+    inp.onchange = () => res(inp.files && inp.files[0] ? inp.files[0] : null);
+    inp.click();
+  });
+}
+const neueId = () => new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
+
+/* Collage: schräg überlappende Bilder wie im Entwurf */
+const SLOTS = [
+  { l: 0, t: 14, w: 31, h: 150, r: -6 }, { l: 25, t: 0, w: 36, h: 180, r: 3, tape: 1 },
+  { l: 59, t: 22, w: 31, h: 120, rund: 1 }, { l: 64, t: 128, w: 26, h: 84, r: 8 },
+  { l: 3, t: 176, w: 34, h: 140, r: 4 }, { l: 38, t: 196, w: 30, h: 120, r: -5, tape: 1 },
+  { l: 66, t: 226, w: 30, h: 110, r: 6 }
+];
+function collage(bilder, texte = []) {
+  const b = bilder.slice(0, SLOTS.length);
+  if (!b.length) return '';
+  let hoehe = 0;
+  const teile = b.map((p, k) => {
+    const s = SLOTS[k]; hoehe = Math.max(hoehe, s.t + s.h + (s.r ? 14 : 0));
+    const st = `left:${s.l}%;top:${s.t}px;width:${s.w}%;height:${s.h}px;transform:rotate(${s.r || 0}deg);${s.rund ? 'border-radius:50%;' : ''}cursor:zoom-in`;
+    return bild(p, st, '', `data-lupe="${esc(p)}" data-lupetext="${esc(texte[k] || '')}"`) +
+      (s.tape ? `<div class="tape" style="left:calc(${s.l + s.w / 2}% - 32px);top:${s.t - 8}px;transform:rotate(${(k % 2 ? 6 : -5)}deg)"></div>` : '');
+  });
+  return `<div class="collage" style="height:${hoehe + 10}px">${teile.join('')}</div>`;
+}
+
+/* ---------- Bildschirme ---------- */
+function start() {
+  const p = aktuellesPiece();
+  const alle = allePieces();
+  const offen = IDEEN.filter(i => !i.zumPiece).length;
+  setzeFarbe(p ? p.farbe : '#FF6A13');
+  const bandText = `${alle.length} PIECES ✦ ${offen} IDEEN ✦ `.repeat(6);
+  const pos = p ? alle.indexOf(p) + 1 : 1;
+  return `${drip(0)}
+  <div class="top"><span class="mono">● live im atelier</span><span class="reihe"><button class="mono" data-akt="neu-laden" aria-label="neu laden">↻</button><span class="mono">${heute()}</span><a class="mono" href="#/setup" aria-label="einstellungen">⚙</a></span></div>
+  <div class="syne mega kopf">ATE<br><span class="out">LIER</span></div>
+  ${p ? `<div class="start-buehne">
+    <a href="#/piece/${esc(p.id)}" aria-label="${esc(p.name)} öffnen">${bild(p.titelbild, 'right:-14px;top:0;width:64%;height:310px;transform:rotate(5deg);border-radius:6px;z-index:1')}</a>
+    <div class="tape" style="right:24%;top:-10px;transform:rotate(-8deg)"></div>
+    <div class="sticker" style="right:2px;top:270px;width:76px;height:76px;transform:rotate(-14deg)">Piece<br>${nr2(pos)}</div>
+    <div class="start-name">
+      <div class="ser" style="font-size:54px;line-height:.88">${esc(p.name)}${p.zusatz ? '<br>' + esc(p.zusatz) : ''}</div>
+      <div class="mono acc" style="margin-top:12px">${esc(p.status)}</div>
+      <div class="schritt">→ ${esc(p.naechsterSchritt || 'weiter machen')}</div>
+      <div style="margin-top:14px"><a class="puff sm" href="#/piece/${esc(p.id)}">↳ weiter machen</a></div>
+    </div>
+  </div>` : `<p class="txt" style="margin-top:30px">Noch keine Pieces. Sprich eine Idee ein – Claude macht daraus ein Piece.</p>`}
+  <div class="band syne"><span>${bandText}</span></div>
+  <div class="mono grau" style="margin-top:26px">alle pieces · nächster schritt</div>
+  <div class="liste-pieces">${alle.map(x => `
+    <a class="pz" href="#/piece/${esc(x.id)}"><div class="th" data-bild="${esc(x.titelbild || '')}" style="outline:2px solid ${esc(x.farbe)};outline-offset:2px"></div>
+    <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(x.status)}</span> · ${esc(x.naechsterSchritt || '')}</div></div></a>`).join('')}
+  </div>
+  ${AUFTRAEGE.length ? `<div class="naechster" style="margin-top:26px"><div class="mono acc">offene aufträge an claude</div>${AUFTRAEGE.map(a => `<p class="txt">${esc(a.text)}</p>`).join('')}</div>` : ''}
+  <div class="mono grau" style="margin-top:30px;line-height:1.6">${Q.online ? '' : 'offline – du siehst den letzten stand<br>'}arbeitstitel „atelier“ – name wird noch verfeinert</div>`;
+}
+
+function piece(id) {
+  const p = findePiece(id);
+  if (!p) return `<div class="kopf"><p class="txt">Dieses Piece gibt es nicht (mehr). <a class="acc" href="#/">Zurück</a></p></div>`;
+  setzeFarbe(p.farbe);
+  const si = STATI.indexOf(p.status);
+  const mb = p.moodboard || {};
+  const shoot = p.shooting || {};
+  const v = p.video;
+  const dazu = IDEEN.filter(i => i.passtZu === p.id);
+  let n = 0; const sek = t => `<div class="mono">${nr2(++n)} / ${t}</div>`;
+  return `${drip(1)}
+  <div class="top"><a class="mono" href="#/archiv">← archiv</a><span class="mono">${esc(p.farbname || '')}</span></div>
+  <div class="syne gross kopf" style="font-size:min(72px,calc((min(100vw,480px) - 48px) / ${(Math.max(4, ...String(p.name).split(/\s+/).map(w => w.length)) * 1.06).toFixed(2)}))">${esc(p.name)}${p.zusatz ? `<br><span class="ser acc" style="text-transform:none;font-size:1.12em;letter-spacing:0">${esc(p.zusatz)}</span>` : ''}</div>
+  <div class="statusleiste">${STATI.map((s, k) => `<span class="${k === si ? 'jetzt' : k < si ? 'da' : ''}">${esc(s)}</span>`).join('')}</div>
+  <div class="naechster"><div class="mono acc">nächster schritt</div><div class="ser" style="font-size:22px;line-height:1.1;margin-top:4px">${esc(p.naechsterSchritt || '–')}</div></div>
+
+  <section class="sek">${sek('inspo + moodboard')}
+    ${(mb.bilder || []).length ? collage(mb.bilder) : `<div class="leer-hinweis">Noch kein Moodboard. Wirf Inspos in die Ideen – Claude baut daraus die Collage.</div>`}
+    ${mb.notiz ? `<div class="leer-hinweis">${esc(mb.notiz)}</div>` : ''}
+    ${(mb.suchbegriffe || []).length ? `<div class="chips">${mb.suchbegriffe.map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div>` : ''}
+  </section>
+
+  <section class="sek">${sek('ursprung + konzept')}
+    ${p.idee ? `<p class="txt">${esc(p.idee)}</p>` : ''}
+    ${p.konzept ? `<div class="ser zitat">„${esc(p.konzept)}“</div>${p.konzeptStatus ? `<div class="mono grau" style="margin-top:8px">${esc(p.konzeptStatus)}</div>` : ''}` : `<div class="leer-hinweis">Konzept folgt.</div>`}
+    ${(p.fragen || []).length ? `<div class="mono acc" style="margin-top:18px">offene fragen</div>${p.fragen.map((f, k) => `<div class="frage"><b>${k + 1}</b><span>${esc(f)}</span></div>`).join('')}` : ''}
+  </section>
+
+  <section class="sek">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${p.gewaehlt ? '' : ' — wähl eine'}` : 'varianten')}
+    ${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
+      <div class="var ${p.gewaehlt === x.kurz ? 'gew' : ''}">
+        ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">+ gen</span></div>`}
+        <div class="vt">${esc(x.kurz)}${p.gewaehlt === x.kurz ? ' ✓' : ''}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
+      </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach dem Konzept: 3 klar unterschiedliche Bilder.</div>`}
+    ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
+  </section>
+
+  <section class="sek">${sek('ausarbeiten')}
+    ${(p.ausarbeiten || []).length ? p.ausarbeiten.map(a => `<div class="shot"><b>✦</b><span>${esc(a)}</span></div>`).join('') : `<div class="leer-hinweis">Farbe, Details und Nähnotizen – nach der Auswahl.</div>`}
+  </section>
+
+  <section class="sek">${sek('shooting')}
+    ${(shoot.konzepte || []).map(k => `<div class="karte ${k.haupt ? 'haupt' : ''}"><div class="kt">${k.haupt ? '⭐ ' : ''}${esc(k.titel)}</div><p>${esc(k.text)}</p></div>`).join('')}
+    ${(shoot.shotlist || []).length ? `<div class="mono acc" style="margin-top:18px">shotlist</div>${shoot.shotlist.map((s, k) => `<div class="shot"><b>${k + 1}</b><span>${esc(s)}</span></div>`).join('')}` : ''}
+    ${(shoot.bilder || []).length ? collage(shoot.bilder) : ''}
+    ${!(shoot.konzepte || []).length && !(shoot.shotlist || []).length ? `<div class="leer-hinweis">Generiertes Shooting: 2–3 Konzepte, Shotlist, Bilder aus Higgsfield.</div>` : ''}
+  </section>
+
+  <section class="sek">${sek('video-ablauf')}
+    ${v ? `
+      ${(v.hooks || []).map((h, k) => `<div class="mono grau" style="margin-top:12px">hook ${v.hooks.length > 1 ? k + 1 : ''}</div><div class="hook">„${esc(h)}“</div>`).join('')}
+      ${v.laenge || v.hinweis ? `<p class="txt grau">${esc([v.laenge, v.hinweis].filter(Boolean).join(' · '))}</p>` : ''}
+      <div class="zeitlinie">${(v.ablauf || []).map(a => `<div class="zt"><div class="z">${esc(a.zeit)}</div><div class="t">${esc(a.titel)}</div><p>${esc(a.text)}</p></div>`).join('')}</div>
+      ${v.warum ? `<div class="karte"><div class="kt">warum so</div><p>${esc(v.warum)}</p></div>` : ''}
+      ${v.requisite ? `<div class="karte"><div class="kt">requisite</div><p>${esc(v.requisite)}</p></div>` : ''}
+      ${v.caption ? `<div class="mono grau" style="margin-top:12px">caption: ${esc(v.caption)}</div>` : ''}
+    ` : `<div class="leer-hinweis">Hook + Ablauf mit Zeitangaben – kommt nach dem Shooting.</div>`}
+  </section>
+
+  <section class="sek"><div class="mono">ideen dazu</div>
+    ${dazu.map(i => `<div class="naechster"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser" style="font-size:20px;line-height:1.1">${esc(i.text)}</div>${i.bild ? bild(i.bild, 'position:static;height:120px;margin-top:8px;width:60%', '', `data-lupe="${esc(i.bild)}"`) : ''}</div>`).join('') || '<div class="leer-hinweis">Noch keine.</div>'}
+    <div style="margin-top:14px"><a class="puff sm" href="#/ideen" data-akt="idee-zu" data-id="${esc(p.id)}">+ idee zu diesem piece</a></div>
+  </section>`;
+}
+
+let archivFilter = 'Alle';
+function archiv() {
+  setzeFarbe('#F2C21B');
+  const alle = allePieces();
+  const farben = [...new Map(alle.map(p => [p.farbname || 'Ohne', p.farbe])).entries()];
+  const liste = alle.filter(p => archivFilter === 'Alle' || (p.farbname || 'Ohne') === archivFilter);
+  const bald = IDEEN.filter(i => i.zumPiece);
+  return `
+  <div class="syne gross" style="margin-top:calc(56px + var(--st))">ARCH<br><span class="out">IV</span><span class="ser acc" style="text-transform:none;font-size:26px;letter-spacing:0;margin-left:10px">${alle.length} Pieces</span></div>
+  <div class="filter">
+    <button class="puff sm ${archivFilter === 'Alle' ? '' : 'ghost'}" style="${archivFilter === 'Alle' ? '--acc:#F2EFE8' : ''}" data-akt="filter" data-f="Alle">Alle</button>
+    ${farben.map(([n, f]) => `<button class="puff sm ${archivFilter === n ? '' : 'ghost'}" style="${archivFilter === n ? `--acc:${esc(f)}` : ''}" data-akt="filter" data-f="${esc(n)}"><b class="dot" style="background:${esc(f)}"></b>${esc(n)}</button>`).join('')}
+  </div>
+  <div class="raster">${liste.map(p => `
+    <a class="ak" href="#/piece/${esc(p.id)}">
+      <div class="bild" data-bild="${esc(p.titelbild || '')}"></div><div class="tape"></div>
+      <div class="nm">${esc(p.name)} <span class="mono" style="color:${esc(p.farbe)}">${esc(p.status)}</span></div>
+      ${p.kollektion ? `<div class="mono grau">kollektion: ${esc(p.kollektion)}</div>` : ''}
+    </a>`).join('')}</div>
+  ${(D.kollektionen || []).map(k => {
+    const ps = D.pieces.filter(p => p.kollektion === k.name);
+    return `<div class="koll" style="--acc:${esc(k.farbe || '#FF6A13')}"><div class="mono acc">kollektion</div>
+      <div class="syne" style="font-size:22px;line-height:.95;margin-top:2px">${esc(k.name)}</div>
+      ${k.story ? `<p class="txt">${esc(k.story)}</p>` : ''}
+      <div class="reihe" style="margin-top:8px;flex-wrap:nowrap">${ps.map(p => `<div style="flex:1;height:84px;background:#ccc center/cover" data-bild="${esc(p.titelbild || '')}"></div>`).join('')}</div>
+      <div class="ser" style="font-size:15px;margin-top:6px">${ps.length} Pieces →</div></div>`;
+  }).join('')}
+  <div class="bald"><div class="mono grau">ideen, die bald pieces werden</div>
+    ${bald.map(i => `<div class="ser" style="font-size:24px;line-height:1.1;margin-top:10px">${esc(i.text)}</div>`).join('') || '<div class="leer-hinweis">Gerade keine. In den Ideen: „→ zum piece machen“.</div>'}
+  </div>`;
+}
+
+let ideeEntwurf = { text: '', bild: null, bildUrl: null, passtZu: '' };
+function ideen() {
+  setzeFarbe('#B98BFF');
+  const offen = IDEEN.filter(i => !i.zumPiece).length;
+  const opts = D.pieces.map(p => `<option value="${esc(p.id)}" ${ideeEntwurf.passtZu === p.id ? 'selected' : ''}>${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('');
+  return `${drip(3)}
+  <div class="top"><span class="mono">kein druck</span><span class="mono">${offen} lose</span></div>
+  <div class="syne mega kopf">IDE<br><span class="out">EN</span><span class="acc">*</span></div>
+  <div class="eingabe">
+    <textarea id="ideeText" rows="2" placeholder="sag's einfach …">${esc(ideeEntwurf.text)}</textarea>
+    ${ideeEntwurf.bildUrl ? `<div class="vorschau" style="background-image:url('${ideeEntwurf.bildUrl}')"><button data-akt="bild-weg" aria-label="bild entfernen">×</button></div>` : ''}
+    <div class="reihe">
+      <button class="puff sm" data-akt="sprechen" id="sprechKnopf">🎙 sprechen</button>
+      <button class="puff sm ghost" data-akt="idee-bild">+ bild</button>
+      <select id="passtZu" aria-label="passt zu"><option value="">passt zu …</option>${opts}</select>
+    </div>
+    <div style="margin-top:10px;text-align:right"><button class="puff" data-akt="idee-speichern">festhalten</button></div>
+  </div>
+  <div style="margin-top:14px">${IDEEN.map((i, k) => ideeKarte(i, k)).join('') || '<div class="leer-hinweis" style="margin-top:30px">Noch nichts. Einfach reinsprechen – auch halbe Gedanken.</div>'}</div>`;
+}
+function ideeKarte(i, k) {
+  const zu = i.passtZu ? findePiece(i.passtZu) : null;
+  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acc)">→ passt zu: ${esc(zu.name)}</div>` : ''}
+    <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acc)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
+    <button class="puff sm ${k % 3 === 0 && !i.bild ? 'paper' : 'ghost'}" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div>`;
+  if (i.bild) return `<div class="idee zeile">${bild(i.bild, 'position:static', 'ib', `data-lupe="${esc(i.bild)}" data-lupetext="${esc(i.text)}"`)}<div style="flex:1;min-width:0"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div></div>`;
+  if (k % 3 === 2) return `<div class="idee strich"><div class="it">${esc(i.text)}</div><div class="mono grau" style="margin-top:6px">${datumKurz(i.datum)}</div>${unten}</div>`;
+  return `<div class="idee papier">${k === 0 ? '<div class="tape" style="left:90px;top:-8px;transform:rotate(5deg)"></div>' : ''}<div class="mono" style="color:#888">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div>`;
+}
+
+const STIL_SLOTS = [
+  { l: -3, t: 10, w: 44, h: 220, r: -7 }, { l: 38, t: 0, w: 38, h: 190, r: 6, tape: 1 },
+  { l: 70, t: 120, w: 26, h: 130, r: -3 }, { l: 23, t: 190, w: 44, h: 170, rund: 1 },
+  { l: 0, t: 340, w: 38, h: 200, r: 4 }, { l: 46, t: 350, w: 44, h: 220, r: -5, strich: 1 }
+];
+function stil() {
+  setzeFarbe('#FF3B1F', true);
+  const s = D.stil || {};
+  const alleBilder = [...(s.bilder || []), ...STILBILDER.map(b => ({ bild: b.bild, text: b.text || 'von dir hinzugefügt' }))];
+  const fehlen = alleBilder.filter(b => !Q.tree[b.bild]);
+  const test = s.geschmackstest;
+  const favs = new Set(GESCHMACK.favoriten || []);
+  // Solange deine eigenen Bilder fehlen: Herz-Favoriten aus dem Geschmackstest zeigen
+  let bilder = alleBilder.filter(b => Q.tree[b.bild]), ersatz = '';
+  if (bilder.length < 4 && test) {
+    const favB = (test.bilder || []).filter(b => favs.has(b.nr) && Q.tree[b.bild]).map(b => ({ bild: b.bild, text: `Inspo ${b.nr} – ${b.text}` }));
+    if (favB.length) { bilder = [...bilder, ...favB]; ersatz = 'mit deinen ♥ aus dem geschmackstest'; }
+  }
+  const vorne = bilder.slice(0, STIL_SLOTS.length), rest = bilder.slice(STIL_SLOTS.length);
+  return `${drip(2)}
+  <div class="top"><span class="mono">dein stil</span><span class="mono">${bilder.length} bilder</span></div>
+  ${!vorne.length ? `<div class="stil-collage" style="height:auto;padding-top:20px"><div class="syne" style="font-size:64px;line-height:.82;color:#000">VOLU<br><span class="acc">MEN.</span></div>
+    <p class="txt">Deine Stil-Bilder fehlen noch auf dem Mac – schick sie Claude. Bis dahin: Tipp unten im Geschmackstest aufs Herz, dann erscheinen deine Favoriten hier als Collage.</p></div>` : `
+  <div class="stil-collage">
+    ${vorne.map((b, k) => { const p = STIL_SLOTS[k];
+      return bild(b.bild, `left:${p.l}%;top:${p.t}px;width:${p.w}%;height:${p.h}px;transform:rotate(${p.r || 0}deg);${p.rund ? 'border-radius:50%;' : ''}${p.strich ? 'outline:2px dashed var(--acc);outline-offset:6px;' : ''}cursor:zoom-in`, '', `data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.text)}"`) +
+        (p.tape ? `<div class="tape" style="left:calc(${p.l + 13}%);top:-6px;transform:rotate(-4deg);background:rgba(255,59,31,.75)"></div>` : ''); }).join('')}
+    <div class="syne" style="position:absolute;left:6px;top:255px;font-size:50px;line-height:.82;color:#000;z-index:8;pointer-events:none">VOLU<br><span class="acc">MEN.</span></div>
+    <div class="sticker" style="right:8px;top:300px;width:70px;height:70px;transform:rotate(12deg)">auf<br>ge<br>pumpt</div>
+  </div>`}
+  ${ersatz ? `<div class="mono grau" style="margin-top:6px">${esc(ersatz)}</div>` : ''}
+  ${fehlen.length ? `<div class="mono grau" style="margin-top:6px">${fehlen.length} deiner bilder fehlen noch</div>` : ''}
+  ${rest.length ? `<div class="reihe" style="margin-top:10px">${rest.map(b => bild(b.bild, 'position:relative;width:88px;height:110px', '', `data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.text)}"`)).join('')}</div>` : ''}
+  <div class="reihe" style="margin-top:4px">
+    <button class="puff sm" style="--acc:#0d0d0d;color:#F2EFE8" data-akt="stil-bild">+ bild</button>
+    <button class="puff sm ghost" data-akt="generieren">generieren</button>
+    <button class="puff sm" data-akt="export">export</button>
+  </div>
+  <div id="genBox"></div>
+  <section class="sek"><div class="mono">was dich ausmacht</div>
+    ${s.stand ? `<div class="mono grau" style="margin-top:6px">${esc(s.stand)}</div>` : ''}
+    ${(s.merkmale || []).map(m => `<div class="merkmal"><div class="t">${esc(m.titel)}</div>${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>`).join('')}
+    ${(s.stichworte || []).length ? `<div class="chips">${s.stichworte.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div>` : ''}
+  </section>
+  ${test ? `<section class="sek"><div class="mono">geschmackstest · ${favs.size} ♥</div>
+    <div class="syne" style="font-size:26px;line-height:.95;margin-top:8px">${esc(test.titel)}</div>
+    <p class="txt">Tipp aufs Herz bei allem, was du geil findest. Aufs Bild tippen = groß ansehen.</p>
+    <div class="test">${(test.bilder || []).map(b => `
+      <div class="tb ${favs.has(b.nr) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.nr + ' – ' + b.text)}">
+        <span class="n">${b.nr}</span><button class="h" data-akt="fav" data-nr="${b.nr}" aria-label="favorit ${b.nr}">${favs.has(b.nr) ? '♥' : '♡'}</button></div>`).join('')}</div>
+  </section>` : ''}`;
+}
+
+function setup() {
+  setzeFarbe('#FF6A13');
+  const c = Q.cfg || {};
+  return `${drip(0)}
+  <div class="top"><span class="mono">einrichten</span><span class="mono">privat</span></div>
+  <div class="syne mega kopf">ATE<br><span class="out">LIER</span></div>
+  <p class="txt" style="margin-top:22px">Einmal verbinden. Die Inhalte liegen in deinem privaten Repo – nur wer den Schlüssel hat, sieht sie. Der Schlüssel bleibt auf diesem Gerät.</p>
+  <label class="feld"><span class="mono acc">github-name</span><input id="fOwner" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.owner || '')}"></label>
+  <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
+  <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
+  <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">als app aufs iphone</div>
+    <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
+}
+
+/* ---------- Router ---------- */
+const ROUTEN = { '': start, piece, archiv, ideen, stil, setup };
+let aktuelleRoute = '';
+async function zeige() {
+  const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  if (!Q.cfg && !DEMO && name !== 'setup') { location.hash = '#/setup'; return; }
+  const fn = ROUTEN[name] || start;
+  aktuelleRoute = name || 'start';
+  app.innerHTML = fn(arg ? decodeURIComponent(arg) : undefined);
+  $('#nav').hidden = name === 'setup';
+  $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (name === 'piece' ? 'start' : aktuelleRoute)));
+  fuelleBilder();
+  if (name !== 'ideen' || !zeige.halten) window.scrollTo(0, 0);
+  zeige.halten = false;
+}
+window.addEventListener('hashchange', zeige);
+
+/* ---------- Aktionen ---------- */
+app.addEventListener('input', e => { if (e.target.id === 'ideeText') ideeEntwurf.text = e.target.value; });
+app.addEventListener('change', e => { if (e.target.id === 'passtZu') ideeEntwurf.passtZu = e.target.value; });
+
+document.addEventListener('click', async e => {
+  const knopf = e.target.closest('[data-akt]');
+  if (!knopf) {
+    const l = e.target.closest('[data-lupe]'); if (l && (l.dataset.voll || Q.tree[l.dataset.lupe])) lupe(l.dataset.lupe, l.dataset.lupetext);
+    return;
+  }
+  const akt = knopf.dataset.akt;
+  try {
+    if (akt === 'neu-laden') { toast('lädt …'); await ladeAlles(); zeige(); toast('aktuell'); }
+    else if (akt === 'filter') { archivFilter = knopf.dataset.f; zeige(); }
+    else if (akt === 'idee-zu') { ideeEntwurf.passtZu = knopf.dataset.id; }
+    else if (akt === 'sprechen') sprechen(knopf);
+    else if (akt === 'idee-bild') {
+      const f = await waehleBild(); if (!f) return;
+      ideeEntwurf.bild = await verkleinere(f); ideeEntwurf.bildUrl = URL.createObjectURL(ideeEntwurf.bild); zeige.halten = true; zeige();
+    }
+    else if (akt === 'bild-weg') { ideeEntwurf.bild = null; ideeEntwurf.bildUrl = null; zeige.halten = true; zeige(); }
+    else if (akt === 'idee-speichern') await ideeSpeichern(knopf);
+    else if (akt === 'zum-piece') {
+      const i = IDEEN.find(x => x._pfad === knopf.dataset.p); if (!i) return;
+      const neu = Object.assign({}, i, { zumPiece: true, zumPieceAm: new Date().toISOString() }); delete neu._pfad;
+      knopf.disabled = true; await schreibe(i._pfad, JSON.stringify(neu, null, 2), 'Atelier-App: Idee wird Piece');
+      i.zumPiece = true; toast('Ist jetzt ein Piece (Status: Idee)'); zeige.halten = true; zeige();
+    }
+    else if (akt === 'idee-loeschen') {
+      if (knopf.dataset.sicher !== '1') { knopf.dataset.sicher = '1'; knopf.textContent = 'wirklich?'; setTimeout(() => { knopf.dataset.sicher = ''; knopf.textContent = 'löschen'; }, 3000); return; }
+      const i = IDEEN.find(x => x._pfad === knopf.dataset.p); if (!i) return;
+      await loesche(i._pfad); if (i.bild && /^uploads\//.test(i.bild)) await loesche(i.bild).catch(() => {});
+      IDEEN = IDEEN.filter(x => x !== i); toast('gelöscht'); zeige.halten = true; zeige();
+    }
+    else if (akt === 'fav') {
+      e.stopPropagation();
+      const nr = Number(knopf.dataset.nr); const s = new Set(GESCHMACK.favoriten || []);
+      s.has(nr) ? s.delete(nr) : s.add(nr);
+      GESCHMACK = { favoriten: [...s].sort((a, b) => a - b), geaendert: new Date().toISOString() };
+      const tb = knopf.closest('.tb'); tb.classList.toggle('fav', s.has(nr)); knopf.textContent = s.has(nr) ? '♥' : '♡';
+      $$('.sek .mono').forEach(m => { if (m.textContent.startsWith('geschmackstest')) m.textContent = `geschmackstest · ${s.size} ♥`; });
+      clearTimeout(knopf._t); favSpeichern();
+    }
+    else if (akt === 'stil-bild') {
+      const f = await waehleBild(); if (!f) return;
+      toast('lädt hoch …', 9000);
+      const id = neueId(); const b = await verkleinere(f);
+      await schreibe(`uploads/${id}.jpg`, b, 'Atelier-App: Stil-Bild');
+      const eintrag = { id, bild: `uploads/${id}.jpg`, text: '', datum: new Date().toISOString() };
+      await schreibe(`stil/bilder/${id}.json`, JSON.stringify(eintrag, null, 2), 'Atelier-App: Stil-Bild');
+      STILBILDER.push(Object.assign(eintrag, { _pfad: `stil/bilder/${id}.json` })); toast('im Stil gespeichert'); zeige();
+    }
+    else if (akt === 'generieren') {
+      $('#genBox').innerHTML = `<div class="eingabe" style="background:#f6f2ea;box-shadow:inset 0 3px 8px rgba(0,0,0,.12)">
+        <textarea id="genText" rows="3" placeholder="Was soll Claude in Higgsfield generieren? (Es wird erst generiert, wenn Claude den Auftrag sieht.)"></textarea>
+        <div style="text-align:right;margin-top:6px"><button class="puff sm" data-akt="gen-speichern">auftrag festhalten</button></div></div>`;
+      $('#genText').focus();
+    }
+    else if (akt === 'gen-speichern') {
+      const t = ($('#genText').value || '').trim(); if (!t) return;
+      const id = neueId(); const a = { id, art: 'generieren', text: t, datum: new Date().toISOString() };
+      await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: Auftrag');
+      AUFTRAEGE.push(a); $('#genBox').innerHTML = ''; toast('Auftrag gespeichert – Claude sieht ihn beim nächsten Mal');
+    }
+    else if (akt === 'export') await exportMoodboard();
+    else if (akt === 'verbinden') await verbinden(knopf);
+    else if (akt === 'trennen') { LS.del('cfg'); LS.del('tree'); Q.cfg = null; toast('getrennt'); zeige(); }
+  } catch (err) {
+    console.error(err); toast(err.status === 401 ? 'Schlüssel ungültig – unter ⚙ neu eintragen' : 'Hat nicht geklappt: ' + err.message, 5000);
+    knopf.disabled = false;
+  }
+});
+
+let favTimer;
+function favSpeichern() {
+  clearTimeout(favTimer);
+  favTimer = setTimeout(() => schreibe('stil/geschmackstest.json', JSON.stringify(GESCHMACK, null, 2), 'Atelier-App: Geschmackstest').catch(err => toast('Herz nicht gespeichert: ' + err.message, 5000)), 1200);
+}
+
+async function ideeSpeichern(knopf) {
+  const text = (ideeEntwurf.text || '').trim();
+  if (!text && !ideeEntwurf.bild) { toast('Erst etwas sagen oder ein Bild anheften'); return; }
+  knopf.disabled = true; knopf.textContent = 'speichert …';
+  const id = neueId(); let bildPfad = null;
+  if (ideeEntwurf.bild) { bildPfad = `uploads/${id}.jpg`; await schreibe(bildPfad, ideeEntwurf.bild, 'Atelier-App: Bild zur Idee'); }
+  const idee = { id, text, datum: new Date().toISOString(), bild: bildPfad, passtZu: ideeEntwurf.passtZu || null, zumPiece: false };
+  await schreibe(`ideen/${id}.json`, JSON.stringify(idee, null, 2), 'Atelier-App: neue Idee');
+  IDEEN.unshift(Object.assign(idee, { _pfad: `ideen/${id}.json` }));
+  ideeEntwurf = { text: '', bild: null, bildUrl: null, passtZu: '' };
+  toast('festgehalten ✦'); zeige.halten = true; zeige();
+}
+
+/* Spracheingabe: Safari-Spracherkennung, sonst Diktier-Taste der Tastatur */
+let erkennung = null;
+function sprechen(knopf) {
+  const feld = $('#ideeText');
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (erkennung) { erkennung.stop(); return; }
+  if (!SR) { feld.focus(); toast('Tipp auf das Mikro auf deiner Tastatur und sprich'); return; }
+  const r = new SR(); erkennung = r;
+  r.lang = 'de-DE'; r.interimResults = true; r.continuous = true;
+  const basis = feld.value ? feld.value.replace(/\s*$/, ' ') : '';
+  r.onresult = ev => {
+    let t = ''; for (let k = 0; k < ev.results.length; k++) t += ev.results[k][0].transcript;
+    feld.value = basis + t; ideeEntwurf.text = feld.value;
+  };
+  r.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { feld.focus(); toast('Mikro nicht erlaubt – nutz das Mikro auf der Tastatur'); } };
+  r.onend = () => { erkennung = null; knopf.textContent = '🎙 sprechen'; };
+  try { r.start(); knopf.textContent = '■ stopp'; } catch (e) { erkennung = null; feld.focus(); }
+}
+
+async function verbinden(knopf) {
+  const owner = $('#fOwner').value.trim(), repo = $('#fRepo').value.trim() || 'atelier-daten';
+  const token = $('#fToken').value.trim() || (Q.cfg && Q.cfg.token);
+  if (!owner || !token) { toast('Name und Schlüssel eintragen'); return; }
+  knopf.disabled = true; knopf.textContent = 'prüft …';
+  const alt = Q.cfg; Q.cfg = { owner, repo, token };
+  try {
+    const info = await gh('GET', repoPfad());
+    if (!info.private) { Q.cfg = alt; knopf.disabled = false; knopf.textContent = 'verbinden'; toast('Achtung: Dieses Repo ist öffentlich. Bitte das private Repo nehmen.', 6000); return; }
+    LS.set('cfg', JSON.stringify(Q.cfg)); await ladeAlles(); toast('verbunden ✦'); location.hash = '#/';
+  } catch (err) { Q.cfg = alt; knopf.disabled = false; knopf.textContent = 'verbinden'; throw err; }
+}
+
+/* Moodboard als Bild speichern */
+async function exportMoodboard() {
+  toast('baut das bild …', 6000);
+  const s = D.stil || {};
+  const favs = new Set(GESCHMACK.favoriten || []);
+  const favPfade = ((s.geschmackstest || {}).bilder || []).filter(b => favs.has(b.nr)).map(b => b.bild);
+  const pfade = [...(s.bilder || []).map(b => b.bild), ...STILBILDER.map(b => b.bild), ...favPfade].filter(p => Q.tree[p]).slice(0, 9);
+  if (!pfade.length) { toast('Noch keine Bilder fürs Moodboard – erst Bilder hinzufügen oder Herzen setzen'); return; }
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#E9E4D8'; g.fillRect(0, 0, W, H);
+  const lade = async p => { const u = await bildUrl(p); return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = u; }); };
+  const imgs = (await Promise.all(pfade.map(lade))).filter(Boolean);
+  const plaetze = [[40, 80, 420, 540, -7], [430, 40, 380, 480, 6], [760, 300, 280, 360, -3], [250, 520, 440, 440, 0], [20, 880, 400, 440, 4], [520, 880, 480, 420, -5], [800, 660, 240, 300, 8], [60, 600, 220, 260, -10], [880, 1040, 180, 240, 5]];
+  imgs.forEach((im, k) => {
+    const [x, y, w, h, r] = plaetze[k]; g.save(); g.translate(x + w / 2, y + h / 2); g.rotate(r * Math.PI / 180);
+    g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 30; g.shadowOffsetY = 14;
+    const f = Math.max(w / im.width, h / im.height), sw = w / f, sh = h / f;
+    g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); g.restore();
+  });
+  g.fillStyle = '#000'; g.font = '800 150px Syne, sans-serif'; g.fillText('VOLU', 30, 720);
+  g.fillStyle = '#FF3B1F'; g.fillText('MEN.', 30, 850);
+  g.fillStyle = '#0d0d0d'; g.font = '700 26px "Space Mono", monospace'; g.fillText('ATELIER · STIL · ' + heute(), 40, H - 40);
+  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  const datei = new File([blob], 'atelier-stil.png', { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [datei] })) { try { await navigator.share({ files: [datei], title: 'Atelier – Stil' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'atelier-stil.png'; a.click();
+}
+
+/* ---------- Start ---------- */
+(async function los() {
+  try { Q.cfg = JSON.parse(LS.get('cfg') || 'null'); } catch (e) { Q.cfg = null; }
+  if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!Q.cfg && !DEMO) { location.hash = '#/setup'; zeige(); return; }
+  try { await ladeAlles(); }
+  catch (err) { toast(err.status === 401 ? 'Schlüssel ungültig – bitte neu eintragen' : 'Laden fehlgeschlagen: ' + err.message, 6000); if (err.status === 401 || err.status === 404) { location.hash = '#/setup'; } }
+  zeige();
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && Date.now() - geladenUm > 60000 && Q.cfg && !$('#ideeText:focus')) {
+      try { await ladeAlles(); if (aktuelleRoute !== 'ideen') zeige(); } catch (e) {}
+    }
+  });
+})();
