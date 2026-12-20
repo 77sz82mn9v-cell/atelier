@@ -251,3 +251,4 @@ a,button{touch-action:manipulation}
 .zuordnen{margin-top:10px;font:inherit;font-family:"Space Mono",monospace;font-size:16px;padding:8px 12px;border-radius:999px;border:1.5px dashed currentColor;background:transparent;color:inherit;max-width:100%}
 .piece-bild{position:relative;width:56%;height:230px;margin:18px 0 4px auto;transform:rotate(-2deg)}
 .piece-bild .i{box-shadow:0 14px 30px rgba(60,40,20,.28)}
+.rest-bilder{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.rest-bilder .rb{height:150px;border-radius:8px;overflow:hidden}

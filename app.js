@@ -312,10 +312,10 @@ function fahrplan(p) {
   const auftrag = art => AUFTRAEGE.some(a => a.piece === p.id && a.art === art);
   const fertig = p.status === 'fertig';
   const S = [
-    { wer: 'claude', t: 'Konzept, Fragen und 3 Varianten beschreiben', ok: !!p.konzept || fertig },
+    { wer: 'claude', t: 'Konzept, Fragen und 3 Varianten beschreiben', ok: !!p.konzept || fertig || fr.length > 0 },
     { wer: 'du', t: fr.length ? `Fragen beantworten (${beantwortet} von ${fr.length})` : 'Fragen beantworten', ok: fr.length > 0 && beantwortet === fr.length, wo: '#fragen' },
-    { wer: 'claude', t: 'Varianten generieren', ok: (vars.length && varBilder === vars.length) || fertig, ok_noetig: 'varianten', wartet: auftrag('varianten') },
-    { wer: 'du', t: vars.length > 1 ? 'Variante wählen (oder sagen: alle)' : 'Variante wählen', ok: !!gew || !!p.alleVarianten || vars.length < 2 || fertig, wo: '#varianten' },
+    { wer: 'claude', t: 'Varianten generieren', ok: (vars.length && varBilder === vars.length) || fertig || !!p.ohneVarianten, ok_noetig: 'varianten', wartet: auftrag('varianten') },
+    { wer: 'du', t: vars.length > 1 ? 'Variante wählen (oder sagen: alle)' : 'Variante wählen', ok: !!gew || !!p.alleVarianten || !!p.ohneVarianten || (vars.length > 0 && vars.length < 2) || fertig, wo: '#varianten' },
     { wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: (p.ausarbeiten || []).length > 0 },
     { wer: 'claude', t: 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0, ok_noetig: 'shooting', wartet: auftrag('shooting') },
     { wer: 'du', t: 'Hook wählen', ok: hook != null || !(p.video && (p.video.hooks || []).length > 1), wo: '#video' },
@@ -391,6 +391,8 @@ function piece(id) {
     ${(shoot.konzepte || []).map(k => `<div class="karte ${k.haupt ? 'haupt' : ''}"><div class="kt">${k.haupt ? '⭐ ' : ''}${esc(k.titel)}</div><p>${esc(k.text)}</p></div>`).join('')}
     ${(shoot.shotlist || []).length ? `<div class="mono acc" style="margin-top:18px">shotlist</div>${shoot.shotlist.map((s, k) => `<div class="shot"><b>${k + 1}</b><span>${esc(s)}</span></div>`).join('')}` : ''}
     ${(shoot.bilder || []).length ? collage(shoot.bilder) : ''}
+    ${(shoot.bilder || []).length > SLOTS.length ? `<div class="rest-bilder">${shoot.bilder.slice(SLOTS.length).map(b => `<div class="rb">${bild(b, 'position:relative;inset:auto;width:100%;height:100%;cursor:zoom-in', '', `data-lupe="${esc(b)}"`)}</div>`).join('')}</div>` : ''}
+    ${shoot.notiz ? `<p class="mono grau" style="margin-top:8px">${esc(shoot.notiz)}</p>` : ''}
     ${!(shoot.konzepte || []).length && !(shoot.shotlist || []).length ? `<div class="leer-hinweis">Generiertes Shooting: 2–3 Konzepte, Shotlist, Bilder aus Higgsfield.</div>` : ''}
   </section>
 
@@ -553,7 +555,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 11</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 12</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
