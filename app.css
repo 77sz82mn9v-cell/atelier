@@ -248,3 +248,4 @@ a,button{touch-action:manipulation}
 .todo>span{flex:1;display:flex;flex-direction:column;gap:2px}
 .todo .ser{font-size:20px;line-height:1.1}
 .todo i{font-style:normal;font-family:Syne,sans-serif;font-weight:800}
+.zuordnen{margin-top:10px;font:inherit;font-family:"Space Mono",monospace;font-size:16px;padding:8px 12px;border-radius:999px;border:1.5px dashed currentColor;background:transparent;color:inherit;max-width:100%}

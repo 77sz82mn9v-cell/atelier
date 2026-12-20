@@ -443,7 +443,7 @@ let ideeEntwurf = { text: '', bild: null, bildUrl: null, passtZu: '' };
 function ideen() {
   setzeFarbe('#B98BFF');
   const offen = IDEEN.filter(i => !i.zumPiece).length;
-  const opts = D.pieces.map(p => `<option value="${esc(p.id)}" ${ideeEntwurf.passtZu === p.id ? 'selected' : ''}>${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('');
+  const opts = allePieces().map(p => `<option value="${esc(p.id)}" ${ideeEntwurf.passtZu === p.id ? 'selected' : ''}>${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('');
   return `${drip(3)}
   <div class="top"><span class="mono">kein druck</span><span class="mono">${offen} lose</span></div>
   <div class="syne mega kopf">IDE<br><span class="out">EN</span><span class="acc">*</span></div>
@@ -461,7 +461,9 @@ function ideen() {
 }
 function ideeKarte(i, k) {
   const zu = i.passtZu ? findePiece(i.passtZu) : null;
-  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ passt zu: ${esc(zu.name)}</div>` : ''}
+  const ziele = allePieces().filter(p => p.id !== 'idee-' + i.id);
+  const zuordnen = !zu && !i.zumPiece && ziele.length ? `<select class="zuordnen" data-p="${esc(i._pfad)}" aria-label="gehört zu"><option value="">+ gehört zu …</option>${ziele.map(p => `<option value="${esc(p.id)}">${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('')}</select>` : '';
+  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ gehört zu: ${esc(zu.name)}</div>` : ''}${zuordnen}
     <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acct)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
     <button class="puff sm ${k % 3 === 0 && !i.bild ? 'paper' : 'ghost'}" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div>`;
   if (i.bild) return `<div class="idee zeile">${bild(i.bild, 'position:static', 'ib', `data-lupe="${esc(i.bild)}" data-lupetext="${esc(i.text)}"`)}<div style="flex:1;min-width:0"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div></div>`;
@@ -546,7 +548,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 9</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 10</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -605,7 +607,16 @@ $('#nav').addEventListener('pointerdown', e => {
 
 /* ---------- Aktionen ---------- */
 app.addEventListener('input', e => { if (e.target.id === 'ideeText') ideeEntwurf.text = e.target.value; });
-app.addEventListener('change', e => { if (e.target.id === 'passtZu') ideeEntwurf.passtZu = e.target.value; });
+app.addEventListener('change', async e => {
+  if (e.target.id === 'passtZu') ideeEntwurf.passtZu = e.target.value;
+  if (e.target.classList.contains('zuordnen') && e.target.value) {
+    const i = IDEEN.find(x => x._pfad === e.target.dataset.p); if (!i) return;
+    const neu = Object.assign({}, i, { passtZu: e.target.value }); delete neu._pfad;
+    e.target.disabled = true;
+    try { await schreibe(i._pfad, JSON.stringify(neu, null, 2), 'Atelier-App: Idee zugeordnet'); i.passtZu = e.target.value; toast('zugeordnet ✦'); zeige.halten = true; zeige(); }
+    catch (err) { e.target.disabled = false; toast('Hat nicht geklappt: ' + err.message, 5000); }
+  }
+});
 
 document.addEventListener('click', async e => {
   const knopf = e.target.closest('[data-akt]');
