@@ -131,7 +131,8 @@ async function ladeAlles() {
   }))).filter(Boolean);
   IDEEN = (await lies(/^ideen\/[^/]+\.json$/)).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
   STILBILDER = (await lies(/^stil\/bilder\/[^/]+\.json$/)).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
-  AUFTRAEGE = await lies(/^auftraege\/[^/]+\.json$/);
+  // Aufträge, die Claude erledigt hat, stehen in atelier.json unter "erledigt"
+  AUFTRAEGE = (await lies(/^auftraege\/[^/]+\.json$/)).filter(a => !(D.erledigt || []).includes(a.id));
   GESCHMACK = (await jsonVon('stil/geschmackstest.json')) || { favoriten: [] };
   AUSWAHL = Object.assign({ hooks: {}, varianten: {} }, await jsonVon('stil/auswahl.json'));
   HERZEN = Object.assign({ herzen: [] }, await jsonVon('stil/inspo-herzen.json'));
@@ -296,6 +297,8 @@ function start() {
   <div class="mono grau" style="margin-top:30px;line-height:1.6">${Q.online ? '' : 'offline – du siehst den letzten stand<br>'}arbeitstitel „atelier“ – name wird noch verfeinert</div>`;
 }
 
+// Wozu gehört eine Idee? Deine Wahl („passt zu“) zählt, sonst Claudes Zuordnung in atelier.json
+const zuVon = i => i.passtZu || (D.zuordnung || {})[i.id] || null;
 const roheIdee = p => !!p.ausIdee && typeof p.ausIdee === "object";
 /* Fahrplan: aus den Daten berechnet, wer gerade dran ist (du oder Claude) */
 function fahrplan(p) {
@@ -341,7 +344,7 @@ function piece(id) {
   const mb = p.moodboard || {};
   const shoot = p.shooting || {};
   const v = p.video;
-  const dazu = IDEEN.filter(i => i.passtZu === p.id && i.frage == null);
+  const dazu = IDEEN.filter(i => zuVon(i) === p.id && i.frage == null && !i.zumPiece);
   const gew = AUSWAHL.varianten[p.id] || p.gewaehlt;
   const hookWahl = AUSWAHL.hooks[p.id];
   let n = 0; const sek = t => `<div class="mono">${nr2(++n)} / ${t}</div>`;
@@ -349,6 +352,8 @@ function piece(id) {
   <div class="top"><a class="mono" href="#/archiv">← archiv</a><span class="mono">${esc(p.farbname || '')}</span></div>
   <div class="syne gross kopf" style="font-size:min(72px,calc((min(100vw,480px) - 48px) / ${(Math.max(4, ...String(p.name).split(/\s+/).map(w => w.length)) * 1.06).toFixed(2)}))">${esc(p.name)}${p.zusatz ? `<br><span class="ser acc" style="text-transform:none;font-size:1.12em;letter-spacing:0">${esc(p.zusatz)}</span>` : ''}</div>
   <div class="statusleiste">${STATI.map((s, k) => `<span class="${k === si ? 'jetzt' : k < si ? 'da' : ''}">${esc(s)}</span>`).join('')}</div>
+  ${(() => { const v = (p.varianten || []).find(x => x.kurz === gew && x.bild); const hb = v ? v.bild : p.titelbild;
+    return hb ? `<div class="piece-bild">${bild(hb, 'position:relative;inset:auto;width:100%;height:100%;border-radius:10px;cursor:zoom-in', '', `data-lupe="${esc(hb)}" data-lupetext="${esc(p.name + (v ? ' – ' + v.titel : ''))}"`)}<div class="tape" style="left:34%;top:-9px;transform:rotate(-3deg)"></div>${v ? `<div class="sticker" style="right:-14px;bottom:-12px;width:58px;height:58px;font-size:9px;transform:rotate(10deg)">${esc(v.kurz)}<br>gewählt</div>` : ''}</div>` : ''; })()}
   ${roheIdee(p) ? `<div class="naechster"><div class="mono acc">nächster schritt</div><div class="ser" style="font-size:22px;line-height:1.1;margin-top:4px">${esc(p.naechsterSchritt || '–')}</div></div>` : fahrplanHtml(p)}
 
   <section class="sek">${sek('inspo + moodboard')}
@@ -460,10 +465,10 @@ function ideen() {
   <div style="margin-top:14px">${IDEEN.map((i, k) => ideeKarte(i, k)).join('') || '<div class="leer-hinweis" style="margin-top:30px">Noch nichts. Einfach reinsprechen – auch halbe Gedanken.</div>'}</div>`;
 }
 function ideeKarte(i, k) {
-  const zu = i.passtZu ? findePiece(i.passtZu) : null;
+  const zu = zuVon(i) ? findePiece(zuVon(i)) : null;
   const ziele = allePieces().filter(p => p.id !== 'idee-' + i.id);
   const zuordnen = !zu && !i.zumPiece && ziele.length ? `<select class="zuordnen" data-p="${esc(i._pfad)}" aria-label="gehört zu"><option value="">+ gehört zu …</option>${ziele.map(p => `<option value="${esc(p.id)}">${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('')}</select>` : '';
-  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ gehört zu: ${esc(zu.name)}</div>` : ''}${zuordnen}
+  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ gehört zu: ${esc(zu.name)}${i.passtZu ? '' : ' · von claude erkannt'}</div>` : ''}${zuordnen}
     <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acct)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
     <button class="puff sm ${k % 3 === 0 && !i.bild ? 'paper' : 'ghost'}" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div>`;
   if (i.bild) return `<div class="idee zeile">${bild(i.bild, 'position:static', 'ib', `data-lupe="${esc(i.bild)}" data-lupetext="${esc(i.text)}"`)}<div style="flex:1;min-width:0"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div></div>`;
@@ -548,7 +553,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 10</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 11</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
