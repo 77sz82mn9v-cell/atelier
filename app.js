@@ -174,9 +174,18 @@ async function fuelleBilder(wurzel = app) {
   for (const el of $$('[data-bild]', wurzel)) {
     const p = el.dataset.bild; el.removeAttribute('data-bild');
     if (!p || !Q.tree[p]) { el.classList.add('fehlt'); if (!el.textContent.trim() && el.classList.contains('i')) el.textContent = p ? 'bild fehlt noch' : 'kein bild'; continue; }
-    bildUrl(p).then(u => { if (!u) return; if (el.tagName === 'IMG') el.src = u; else el.style.backgroundImage = `url("${u}")`; el.dataset.voll = p; });
+    el.dataset.pfad = p; el.dataset.voll = p;
+    if (SICHT) SICHT.observe(el); else ladeBildIn(el);
   }
 }
+function ladeBildIn(el) {
+  const p = el.dataset.pfad; if (!p) return; delete el.dataset.pfad;
+  bildUrl(p).then(u => { if (!u) return; if (el.tagName === 'IMG') el.src = u; else el.style.backgroundImage = `url("${u}")`; });
+}
+// Bilder erst laden, wenn sie gleich sichtbar werden
+const SICHT = 'IntersectionObserver' in window ? new IntersectionObserver(eintraege => {
+  for (const e of eintraege) if (e.isIntersecting) { SICHT.unobserve(e.target); ladeBildIn(e.target); }
+}, { rootMargin: '600px 0px' }) : null;
 const URLS = new Map();
 async function bildUrl(p) {
   if (URLS.has(p)) return URLS.get(p);

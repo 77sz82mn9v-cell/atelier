@@ -165,3 +165,8 @@ body.hell .chip{background:#f6f2ea;color:#333}
 .ak .bild.fehlt,.koll [data-bild].fehlt{display:flex;align-items:center;justify-content:center}
 .ak .bild.fehlt::after{content:"bild fehlt noch";font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:#77746e}
 .nav[hidden]{display:none}
+/* iPhone: kein Auto-Zoom in Feldern (ab 16px), kein seitliches Wischen */
+html,body{overflow-x:hidden;max-width:100%;overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
+#app{overflow:hidden;overflow:clip}
+input,textarea,select,.eingabe textarea,.feld input,.eingabe select{font-size:16px}
+.eingabe select{font-size:16px;text-transform:none;letter-spacing:0}
