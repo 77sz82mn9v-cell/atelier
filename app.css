@@ -229,3 +229,22 @@ a.neu-inspo{display:block;text-decoration:none;color:inherit;margin-top:22px}
 .nav a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 a,button{touch-action:manipulation}
 .seite[hidden]{display:none}
+
+/* ---------- Fahrplan ---------- */
+.fahrplan{margin-top:18px;padding:16px;border-radius:22px;background:var(--karte,#151515);box-shadow:0 8px 20px rgba(60,40,20,.12)}
+.fahrplan .jetzt{margin-top:8px}
+.fahrplan .jetzt .ser{font-size:24px;line-height:1.08;margin-top:6px}
+.fahrplan .wer{display:inline-block;font-family:Syne,sans-serif;font-weight:800;font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:4px 9px;border-radius:999px;background:var(--acc);color:#000}
+.fahrplan .wer.claude{background:#0d0d0d;color:#F2EFE8}
+.fahrplan a.puff{display:inline-block;margin-left:6px;text-decoration:none}
+.schritte{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--linie,#222)}
+.schritte li{display:flex;gap:10px;align-items:baseline;font-size:12px;padding:6px 0;opacity:.55}
+.schritte li b{font-family:Syne,sans-serif;font-size:9px;text-transform:uppercase;width:20px;flex:none;color:var(--acct)}
+.schritte li.ok{opacity:.4;text-decoration:line-through}
+.schritte li.jetzt{opacity:1;font-weight:700}
+.todo{display:flex;gap:12px;align-items:center;text-decoration:none;color:inherit;padding:10px 0;border-bottom:1px solid var(--linie,#222)}
+.todo:last-child{border-bottom:0}
+.todo .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.todo>span{flex:1;display:flex;flex-direction:column;gap:2px}
+.todo .ser{font-size:20px;line-height:1.1}
+.todo i{font-style:normal;font-family:Syne,sans-serif;font-weight:800}

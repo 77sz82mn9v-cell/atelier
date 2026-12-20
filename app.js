@@ -278,19 +278,59 @@ function start() {
     <div class="start-name">
       <div class="ser" style="font-size:54px;line-height:.88">${esc(p.name)}${p.zusatz ? '<br>' + esc(p.zusatz) : ''}</div>
       <div class="mono acc" style="margin-top:12px">${esc(p.status)}</div>
-      <div class="schritt">→ ${esc(p.naechsterSchritt || 'weiter machen')}</div>
+      <div class="schritt">→ ${esc(roheIdee(p) ? (p.naechsterSchritt || 'weiter machen') : (() => { const j = fahrplan(p).jetzt; return j ? (j.wer === 'du' ? 'Du: ' : 'Claude: ') + j.t : 'Alles erledigt'; })())}</div>
       <div style="margin-top:14px"><a class="puff sm" href="#/piece/${esc(p.id)}">↳ weiter machen</a></div>
     </div>
   </div>` : `<p class="txt" style="margin-top:30px">Noch keine Pieces. Sprich eine Idee ein – Claude macht daraus ein Piece.</p>`}
   <div class="band syne"><span>${bandText}</span></div>
   ${neueInspos() ? `<a class="naechster neu-inspo" href="#/stil"><div class="mono acc">heute neu</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos()} Inspos warten auf dein ♥ →</div></a>` : ''}
+  ${(() => { const offen = alle.filter(x => !roheIdee(x)).map(x => ({ x, j: fahrplan(x).jetzt })).filter(o => o.j && o.j.wer === 'du');
+    return offen.length ? `<div class="fahrplan" style="margin-top:26px"><div class="mono acc">als nächstes · du bist dran</div>
+      ${offen.map(o => `<a class="todo" href="#/piece/${esc(o.x.id)}"><b class="dot" style="background:${esc(o.x.farbe)}"></b><span><span class="mono">${esc(o.x.name)} ${esc(o.x.zusatz || '')}</span><span class="ser">${esc(o.j.t)}</span></span><i>→</i></a>`).join('')}</div>` : ''; })()}
   <div class="mono grau" style="margin-top:26px">alle pieces · nächster schritt</div>
   <div class="liste-pieces">${alle.map(x => `
     <a class="pz" href="#/piece/${esc(x.id)}"><div class="th" data-bild="${esc(x.titelbild || '')}" style="outline:2px solid ${esc(x.farbe)};outline-offset:2px"></div>
-    <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(x.status)}</span> · ${esc(x.naechsterSchritt || '')}</div></div></a>`).join('')}
+    <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(x.status)}</span> · ${esc(roheIdee(x) ? (x.naechsterSchritt || '') : (() => { const j = fahrplan(x).jetzt; return j ? (j.wer === 'du' ? 'du: ' : 'claude: ') + j.t : 'alles erledigt'; })())}</div></div></a>`).join('')}
   </div>
   ${AUFTRAEGE.length ? `<div class="naechster" style="margin-top:26px"><div class="mono acc">offene aufträge an claude</div>${AUFTRAEGE.map(a => `<p class="txt">${esc(a.text)}</p>`).join('')}</div>` : ''}
   <div class="mono grau" style="margin-top:30px;line-height:1.6">${Q.online ? '' : 'offline – du siehst den letzten stand<br>'}arbeitstitel „atelier“ – name wird noch verfeinert</div>`;
+}
+
+const roheIdee = p => !!p.ausIdee && typeof p.ausIdee === "object";
+/* Fahrplan: aus den Daten berechnet, wer gerade dran ist (du oder Claude) */
+function fahrplan(p) {
+  const fr = p.fragen || [];
+  const beantwortet = fr.filter((f, k) => IDEEN.some(i => i.passtZu === p.id && i.frage === k && i.frageText === f)).length;
+  const vars = p.varianten || [];
+  const varBilder = vars.filter(v => v.bild).length;
+  const gew = AUSWAHL.varianten[p.id] || p.gewaehlt;
+  const shoot = p.shooting || {};
+  const hook = AUSWAHL.hooks[p.id];
+  const auftrag = art => AUFTRAEGE.some(a => a.piece === p.id && a.art === art);
+  const fertig = p.status === 'fertig';
+  const S = [
+    { wer: 'claude', t: 'Konzept, Fragen und 3 Varianten beschreiben', ok: !!p.konzept || fertig },
+    { wer: 'du', t: fr.length ? `Fragen beantworten (${beantwortet} von ${fr.length})` : 'Fragen beantworten', ok: fr.length > 0 && beantwortet === fr.length, wo: '#fragen' },
+    { wer: 'claude', t: 'Varianten generieren', ok: (vars.length && varBilder === vars.length) || fertig, ok_noetig: 'varianten', wartet: auftrag('varianten') },
+    { wer: 'du', t: vars.length > 1 ? 'Variante wählen (oder sagen: alle)' : 'Variante wählen', ok: !!gew || !!p.alleVarianten || vars.length < 2 || fertig, wo: '#varianten' },
+    { wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: (p.ausarbeiten || []).length > 0 },
+    { wer: 'claude', t: 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0, ok_noetig: 'shooting', wartet: auftrag('shooting') },
+    { wer: 'du', t: 'Hook wählen', ok: hook != null || !(p.video && (p.video.hooks || []).length > 1), wo: '#video' },
+    { wer: 'du', t: 'Video filmen', ok: !!p.gefilmt },
+  ];
+  const jetzt = S.find(s => !s.ok);
+  return { schritte: S, jetzt };
+}
+function fahrplanHtml(p) {
+  const { schritte, jetzt } = fahrplan(p);
+  return `<div class="fahrplan">
+    <div class="mono acc">fahrplan</div>
+    ${jetzt ? `<div class="jetzt"><span class="wer ${jetzt.wer}">${jetzt.wer === 'du' ? 'du bist dran' : 'claude ist dran'}</span><div class="ser">${esc(jetzt.t)}</div>
+      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude generiert, sobald ihr sprecht</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">kostet Credits – erst auf dein Okay</div>`) : ''}
+      ${jetzt.wo ? `<a class="puff sm ghost" style="margin-top:10px" href="javascript:void 0" data-akt="springe" data-ziel="${jetzt.wo}">dahin ↓</a>` : ''}</div>`
+      : `<div class="jetzt"><span class="wer du">fertig</span><div class="ser">Alles erledigt ✦</div></div>`}
+    <ol class="schritte">${schritte.map(s => `<li class="${s.ok ? 'ok' : s === jetzt ? 'jetzt' : ''}"><b>${s.ok ? '✓' : s.wer === 'du' ? 'du' : 'cl'}</b><span>${esc(s.t)}</span></li>`).join('')}</ol>
+  </div>`;
 }
 
 function piece(id) {
@@ -309,7 +349,7 @@ function piece(id) {
   <div class="top"><a class="mono" href="#/archiv">← archiv</a><span class="mono">${esc(p.farbname || '')}</span></div>
   <div class="syne gross kopf" style="font-size:min(72px,calc((min(100vw,480px) - 48px) / ${(Math.max(4, ...String(p.name).split(/\s+/).map(w => w.length)) * 1.06).toFixed(2)}))">${esc(p.name)}${p.zusatz ? `<br><span class="ser acc" style="text-transform:none;font-size:1.12em;letter-spacing:0">${esc(p.zusatz)}</span>` : ''}</div>
   <div class="statusleiste">${STATI.map((s, k) => `<span class="${k === si ? 'jetzt' : k < si ? 'da' : ''}">${esc(s)}</span>`).join('')}</div>
-  <div class="naechster"><div class="mono acc">nächster schritt</div><div class="ser" style="font-size:22px;line-height:1.1;margin-top:4px">${esc(p.naechsterSchritt || '–')}</div></div>
+  ${roheIdee(p) ? `<div class="naechster"><div class="mono acc">nächster schritt</div><div class="ser" style="font-size:22px;line-height:1.1;margin-top:4px">${esc(p.naechsterSchritt || '–')}</div></div>` : fahrplanHtml(p)}
 
   <section class="sek">${sek('inspo + moodboard')}
     ${(mb.bilder || []).length ? collage(mb.bilder) : `<div class="leer-hinweis">Noch kein Moodboard. Wirf Inspos in die Ideen – Claude baut daraus die Collage.</div>`}
@@ -320,7 +360,7 @@ function piece(id) {
   <section class="sek">${sek('ursprung + konzept')}
     ${p.idee ? `<p class="txt">${esc(p.idee)}</p>` : ''}
     ${p.konzept ? `<div class="ser zitat">„${esc(p.konzept)}“</div>${p.konzeptStatus ? `<div class="mono grau" style="margin-top:8px">${esc(p.konzeptStatus)}</div>` : ''}` : `<div class="leer-hinweis">Konzept folgt.</div>`}
-    ${(p.fragen || []).length ? (() => {
+    <span id="fragen"></span>${(p.fragen || []).length ? (() => {
       const antw = k => IDEEN.filter(i => i.passtZu === p.id && i.frage === k && i.frageText === p.fragen[k])[0];
       const fertig = p.fragen.filter((f, k) => antw(k)).length;
       return `<div class="mono acc" style="margin-top:18px">offene fragen · ${fertig} von ${p.fragen.length} beantwortet</div>${p.fragen.map((f, k) => { const a = antw(k);
@@ -329,7 +369,7 @@ function piece(id) {
           <div class="antwortbox" id="ab-${k}"><button class="puff sm ${a ? 'ghost' : ''}" data-akt="frage-auf" data-k="${k}">${a ? 'ändern' : 'antworten'}</button></div></div></div>`; }).join('')}`; })() : ''}
   </section>
 
-  <section class="sek">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew ? '' : ' — tipp eine an'}` : 'varianten')}
+  <section class="sek" id="varianten">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew ? '' : ' — tipp eine an'}` : 'varianten')}
     ${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
       <div class="var ${gew === x.kurz ? 'gew' : ''}" data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}">
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">+ gen</span></div>`}
@@ -349,7 +389,7 @@ function piece(id) {
     ${!(shoot.konzepte || []).length && !(shoot.shotlist || []).length ? `<div class="leer-hinweis">Generiertes Shooting: 2–3 Konzepte, Shotlist, Bilder aus Higgsfield.</div>` : ''}
   </section>
 
-  <section class="sek">${sek('video-ablauf')}
+  <section class="sek" id="video">${sek('video-ablauf')}
     ${v ? `
       ${(v.hooks || []).length > 1 ? `<div class="mono acc" style="margin-top:12px">${hookWahl == null ? 'hooks — tipp deinen an' : 'dein hook'}</div>` : ''}
       ${(v.hooks || []).map((h, k) => `<button class="hookwahl ${hookWahl === k ? 'gew' : ''} ${hookWahl != null && hookWahl !== k ? 'weg' : ''}" data-akt="hook" data-id="${esc(p.id)}" data-k="${k}"><span class="mono">${hookWahl === k ? '✓' : k + 1}</span><span class="hook">„${esc(h)}“</span></button>`).join('')}
@@ -506,7 +546,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 8</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 9</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -623,6 +663,15 @@ document.addEventListener('click', async e => {
       zeige.halten = true; zeige();
       spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl'));
       toast(AUSWAHL[art][id] == null ? 'Auswahl aufgehoben' : (akt === 'hook' ? 'Hook gewählt' : 'Variante ' + wert + ' gewählt'));
+    }
+    else if (akt === 'springe') { e.preventDefault(); const z = $('.seite:not([hidden]) ' + knopf.dataset.ziel); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else if (akt === 'gen-piece') {
+      const p = findePiece(knopf.dataset.id); if (!p) return;
+      const art = knopf.dataset.art, id = neueId();
+      const a = { id, art, piece: p.id, text: art === 'varianten' ? `Die ${(p.varianten || []).length || 3} Varianten für ${p.name} ${p.zusatz || ''} generieren` : `Shooting-Bilder für ${p.name} ${p.zusatz || ''} generieren (Shotlist)`, datum: new Date().toISOString() };
+      knopf.disabled = true; knopf.textContent = 'speichert …';
+      await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: Auftrag ' + art);
+      AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Okay ist gespeichert ✦'); zeige.halten = true; zeige();
     }
     else if (akt === 'frage-auf') {
       const k = knopf.dataset.k, p = findePiece(location.hash.split('/')[2]); if (!p) return;
