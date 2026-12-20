@@ -439,7 +439,7 @@ function stil() {
   }
   const vorne = bilder.slice(0, STIL_SLOTS.length), rest = bilder.slice(STIL_SLOTS.length);
   return `${drip(2)}
-  <div class="top"><span class="mono">dein stil</span><span class="mono">${bilder.length} bilder</span></div>
+  <div class="top"><span class="mono">dein stil</span><span class="reihe"><span class="mono">${bilder.length} bilder</span><a class="mono" href="#/setup" aria-label="einstellungen">⚙ look</a></span></div>
   ${!vorne.length ? `<div class="stil-collage" style="height:auto;padding-top:20px"><div class="syne" style="font-size:64px;line-height:.82;color:#000">VOLU<br><span class="acc">MEN.</span></div>
     <p class="txt">Deine Stil-Bilder fehlen noch auf dem Mac – schick sie Claude. Bis dahin: Tipp unten im Geschmackstest aufs Herz, dann erscheinen deine Favoriten hier als Collage.</p></div>` : `
   <div class="stil-collage">
@@ -496,7 +496,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 5</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -694,7 +694,12 @@ async function exportMoodboard() {
 /* ---------- Start ---------- */
 (async function los() {
   try { Q.cfg = JSON.parse(LS.get('cfg') || 'null'); } catch (e) { Q.cfg = null; }
-  if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !DEMO) {
+    // Neue Version gefunden: einmal neu laden, damit du sie sofort siehst
+    const hatteAlten = !!navigator.serviceWorker.controller; let neuGeladen = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hatteAlten && !neuGeladen) { neuGeladen = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  }
   if (!Q.cfg && !DEMO) { location.hash = '#/setup'; zeige(); return; }
   try { await ladeAlles(); }
   catch (err) { toast(err.status === 401 ? 'Schlüssel ungültig – bitte neu eintragen' : 'Laden fehlgeschlagen: ' + err.message, 6000); if (err.status === 401 || err.status === 404) { location.hash = '#/setup'; } }
