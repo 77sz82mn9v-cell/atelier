@@ -1,6 +1,6 @@
 /* Atelier – Design nach Entwurf 4 */
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-:root{--bg:#0B0B0B;--ink:#F2EFE8;--acc:#FF6A13;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+:root{--bg:#0B0B0B;--ink:#F2EFE8;--acc:#FF6A13;--acct:var(--acc);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
 html{background:var(--bg)}
 body{background:var(--bg);color:var(--ink);font-family:'Space Mono',ui-monospace,monospace;min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased}
 body.hell{--bg:#E9E4D8;--ink:#0d0d0d}
@@ -14,7 +14,7 @@ img{display:block}
 .ser{font-family:'Instrument Serif',serif;font-style:italic;font-weight:400}
 .mono{font-size:10px;letter-spacing:.12em;text-transform:uppercase}
 .out{-webkit-text-stroke:1.5px var(--ink);color:transparent}
-.acc{color:var(--acc)}
+.acc{color:var(--acct)}
 .grau{color:#8a867e}
 body.hell .grau{color:#6d685f}
 .mega{font-size:clamp(70px,22vw,96px);line-height:.82;margin-left:-4px}
@@ -72,14 +72,14 @@ body.hell .puff.ghost{background:#f6f2ea;color:#000;box-shadow:inset 0 2px 4px #
 /* Piece */
 .statusleiste{display:flex;gap:4px;flex-wrap:wrap;margin-top:14px}
 .statusleiste span{font-size:9px;letter-spacing:.1em;text-transform:uppercase;padding:4px 7px;border-radius:999px;border:1px solid #333;color:#77746e}
-.statusleiste span.da{border-color:var(--acc);color:var(--acc)}
-.statusleiste span.jetzt{background:var(--acc);color:#000;border-color:var(--acc)}
+.statusleiste span.da{border-color:var(--acct);color:var(--acct)}
+.statusleiste span.jetzt{background:var(--acc);color:#000;border-color:var(--acct)}
 .naechster{margin-top:16px;border-left:4px solid var(--acc);padding:4px 0 4px 12px}
 .sek{margin-top:34px}
-.sek>.mono{color:var(--acc)}
+.sek>.mono{color:var(--acct)}
 .collage{position:relative;margin-top:12px}
 .frage{display:flex;gap:10px;margin-top:10px;font-size:13px;line-height:1.45}
-.frage b{font-family:Syne,sans-serif;color:var(--acc);flex:none;width:18px}
+.frage b{font-family:Syne,sans-serif;color:var(--acct);flex:none;width:18px}
 .zitat{font-size:23px;line-height:1.12;margin-top:8px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .chip{font-size:10px;letter-spacing:.06em;padding:5px 10px;border-radius:999px;background:#1b1b1b;color:#cfcac0}
@@ -96,12 +96,12 @@ body.hell .chip{background:#f6f2ea;color:#333}
 .karte .kt{font-family:Syne,sans-serif;font-weight:800;text-transform:uppercase;font-size:14px}
 .karte p{font-size:12px;line-height:1.5;margin-top:6px}
 .shot{display:flex;gap:10px;align-items:baseline;font-size:13px;padding:7px 0;border-bottom:1px solid #222}
-.shot b{font-family:Syne,sans-serif;color:var(--acc);width:22px}
+.shot b{font-family:Syne,sans-serif;color:var(--acct);width:22px}
 .hook{font-family:'Instrument Serif',serif;font-style:italic;font-size:30px;line-height:1.02;margin-top:10px}
 .zeitlinie{margin-top:14px;border-left:2px solid #2a2a2a;padding-left:14px}
 .zt{position:relative;padding:8px 0 10px}
 .zt:before{content:"";position:absolute;left:-20px;top:13px;width:10px;height:10px;border-radius:50%;background:var(--acc)}
-.zt .z{font-size:10px;letter-spacing:.1em;color:var(--acc)}
+.zt .z{font-size:10px;letter-spacing:.1em;color:var(--acct)}
 .zt .t{font-family:Syne,sans-serif;font-weight:800;text-transform:uppercase;font-size:13px;margin-top:2px}
 .zt p{font-size:12px;line-height:1.5;margin-top:3px;color:#cfcac0}
 .leer-hinweis{font-size:12px;color:#77746e;margin-top:10px;line-height:1.5}
@@ -160,7 +160,7 @@ body.hell .chip{background:#f6f2ea;color:#333}
 .feld input{width:100%;background:#151515;border:0;border-radius:16px;padding:14px 16px;font-size:15px;color:#F2EFE8;box-shadow:inset 0 3px 8px rgba(0,0,0,.8)}
 .laden{margin-top:40vh;text-align:center}
 .var .vt{font-size:22px;line-height:1}
-.var .vn{font-family:Syne,sans-serif;font-weight:700;text-transform:uppercase;font-size:11px;margin-top:2px;overflow-wrap:anywhere;color:var(--acc)}
+.var .vn{font-family:Syne,sans-serif;font-weight:700;text-transform:uppercase;font-size:11px;margin-top:2px;overflow-wrap:anywhere;color:var(--acct)}
 .shot span{flex:1}
 .ak .bild.fehlt,.koll [data-bild].fehlt{display:flex;align-items:center;justify-content:center}
 .ak .bild.fehlt::after{content:"bild fehlt noch";font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:#77746e}
@@ -170,3 +170,34 @@ html,body{overflow-x:hidden;max-width:100%;overscroll-behavior-x:none;touch-acti
 #app{overflow:hidden;overflow:clip}
 input,textarea,select,.eingabe textarea,.feld input,.eingabe select{font-size:16px}
 .eingabe select{font-size:16px;text-transform:none;letter-spacing:0}
+
+/* ---------- Helle Looks: Creme & Farbig ---------- */
+body{--acct:var(--acc)}
+body.hell{--bg:#EFEAE0;--ink:#121212;--acct:color-mix(in srgb,var(--acc) 55%,#000);--karte:#FBF8F2;--linie:rgba(0,0,0,.12);--leise:#5f5a52}
+body.hell.farbig{--bg:color-mix(in srgb,var(--acc) 22%,#F7F3EC);--karte:color-mix(in srgb,var(--acc) 8%,#FFFDF9)}
+body.hell .grain{opacity:.07}
+body.hell .grau,body.hell .leer-hinweis,body.hell .pz .nx,body.hell .var .vx,body.hell .zt p{color:var(--leise)}
+body.hell .i,body.hell .ak .bild,body.hell .pz .th,body.hell .test .tb{background-color:#d9d2c5;box-shadow:0 10px 24px rgba(60,40,20,.22)}
+body.hell .i.fehlt,body.hell .ak .bild.fehlt::after{color:#8a8276}
+body.hell .tape{background:rgba(255,255,255,.75);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+body.hell .karte{background:var(--karte);box-shadow:0 8px 20px rgba(60,40,20,.12)}
+body.hell .karte.haupt{background:var(--acc)}
+body.hell .shot{border-bottom-color:var(--linie)}
+body.hell .shot b,body.hell .frage b{color:var(--acct)}
+body.hell .statusleiste span{border-color:var(--linie);color:var(--leise)}
+body.hell .statusleiste span.da{border-color:var(--acct);color:var(--acct)}
+body.hell .zeitlinie{border-left-color:var(--linie)}
+body.hell .var .bild{background-color:#d9d2c5}
+body.hell .var .bild.leer{border-color:rgba(0,0,0,.25);background:none}
+body.hell .eingabe,body.hell .feld input{background:var(--karte);color:var(--ink);box-shadow:inset 0 3px 8px rgba(0,0,0,.12),inset 0 -1px 2px #fff}
+body.hell .eingabe textarea::placeholder{color:#8a8276}
+body.hell .eingabe select{background:#fff;color:#000}
+body.hell .idee.papier{background:#fff;box-shadow:0 12px 28px rgba(60,40,20,.18)}
+body.hell .bald{border-top-color:var(--linie)}
+body.hell .ak .bild{box-shadow:0 12px 28px rgba(60,40,20,.22)}
+body.hell .band{box-shadow:0 8px 18px rgba(0,0,0,.12)}
+body.hell .puff{box-shadow:inset 0 3px 6px rgba(255,255,255,.6),inset 0 -6px 12px rgba(0,0,0,.18),0 8px 16px rgba(60,40,20,.25)}
+body.hell .sticker{box-shadow:inset 0 4px 8px rgba(255,255,255,.6),inset 0 -8px 14px rgba(0,0,0,.2),0 10px 20px rgba(60,40,20,.25)}
+body.hell .nav{background:#FBF8F2;color:#8a8276;box-shadow:inset 0 2px 5px #fff,inset 0 -6px 12px rgba(0,0,0,.08),0 10px 24px rgba(60,40,20,.25)}
+body.hell .nav a.on{color:#000}
+.thema{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}

@@ -163,10 +163,17 @@ const datumKurz = iso => {
   return t === 0 ? 'heute · ' + zeit : t === 1 ? 'gestern · ' + zeit : t < 7 ? `vor ${t} tagen` : d.toLocaleDateString('de-DE');
 };
 const bild = (pfad, stil = '', klasse = '', extra = '') => `<div class="i ${klasse}" data-bild="${esc(pfad || '')}" style="${stil}" ${extra}></div>`;
-const setzeFarbe = (acc, hell = false) => {
+// Look: 'farbig' (heller Hauch der Piece-Farbe), 'creme' (Papier) oder 'dunkel' (Entwurf 4)
+const THEMEN = { farbig: 'Farbig', creme: 'Creme', dunkel: 'Dunkel' };
+const thema = () => new URLSearchParams(location.search).get('thema') || LS.get('thema') || 'farbig';
+const setzeFarbe = (acc, stilSeite = false) => {
+  const t = thema(), hell = stilSeite || t !== 'dunkel';
   document.documentElement.style.setProperty('--acc', acc);
   document.body.classList.toggle('hell', hell);
-  $('meta[name=theme-color]').setAttribute('content', hell ? '#E9E4D8' : '#0B0B0B');
+  document.body.classList.toggle('farbig', hell && !stilSeite && t === 'farbig');
+  const bg = getComputedStyle(document.body).backgroundColor;
+  document.documentElement.style.background = bg;
+  $('meta[name=theme-color]').setAttribute('content', bg);
 };
 const nr2 = n => String(n).padStart(2, '0');
 
@@ -395,8 +402,8 @@ function ideen() {
 }
 function ideeKarte(i, k) {
   const zu = i.passtZu ? findePiece(i.passtZu) : null;
-  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acc)">→ passt zu: ${esc(zu.name)}</div>` : ''}
-    <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acc)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
+  const unten = `${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ passt zu: ${esc(zu.name)}</div>` : ''}
+    <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acct)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
     <button class="puff sm ${k % 3 === 0 && !i.bild ? 'paper' : 'ghost'}" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div>`;
   if (i.bild) return `<div class="idee zeile">${bild(i.bild, 'position:static', 'ib', `data-lupe="${esc(i.bild)}" data-lupetext="${esc(i.text)}"`)}<div style="flex:1;min-width:0"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div></div>`;
   if (k % 3 === 2) return `<div class="idee strich"><div class="it">${esc(i.text)}</div><div class="mono grau" style="margin-top:6px">${datumKurz(i.datum)}</div>${unten}</div>`;
@@ -467,7 +474,9 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">als app aufs iphone</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look</div>
+    <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
+  <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
 }
 
@@ -502,6 +511,7 @@ document.addEventListener('click', async e => {
   try {
     if (akt === 'neu-laden') { toast('lädt …'); await ladeAlles(); zeige(); toast('aktuell'); }
     else if (akt === 'filter') { archivFilter = knopf.dataset.f; zeige(); }
+    else if (akt === 'thema') { LS.set('thema', knopf.dataset.t); zeige(); toast('Look: ' + THEMEN[knopf.dataset.t]); }
     else if (akt === 'idee-zu') { ideeEntwurf.passtZu = knopf.dataset.id; }
     else if (akt === 'sprechen') sprechen(knopf);
     else if (akt === 'idee-bild') {
