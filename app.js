@@ -459,9 +459,7 @@ function claudeBox(L, titel, mitKnopf) {
   if (!L.length) return '';
   const jetzt = AUFTRAEGE.find(a => a.art === 'jetzt');
   return `<div class="fahrplan claude-box" style="margin-top:26px"><div class="mono acc">${titel || 'claude macht als nächstes'}</div>
-    <div class="mono grau" style="margin:4px 0 6px">jeden tag um 15 uhr – oder sofort per knopf</div>
-    ${mitKnopf ? (jetzt ? `<div class="mono acc" style="margin:6px 0 8px">✓ angestoßen – claude fängt in spätestens 30 min an (laptop muss an sein)</div>`
-      : `<button class="puff sm" style="margin:6px 0 8px" data-akt="claude-jetzt">jetzt erledigen</button>`) : ''}
+    <div class="mono grau" style="margin:4px 0 6px">claude macht das jeden tag um 15 uhr · eilt es? sag's claude direkt</div>
     ${L.map(x => `${x.p ? `<a class="todo" href="#/piece/${esc(x.p.id)}">` : '<div class="todo">'}<b class="dot" style="background:${esc(x.p ? x.p.farbe : 'var(--acc)')}"></b><span>${x.p ? `<span class="mono">${esc(x.p.name)} ${esc(x.p.zusatz || '')}</span>` : ''}<span class="ser">${esc(x.t)}</span></span>${x.p ? '<i>→</i></a>' : '</div>'}`).join('')}</div>`;
 }
 function fahrplanHtml(p) {
@@ -469,7 +467,7 @@ function fahrplanHtml(p) {
   return `<div class="fahrplan">
     <div class="mono acc">fahrplan</div>
     ${jetzt ? `<div class="jetzt"><span class="wer ${jetzt.wer}">${jetzt.wer === 'du' ? 'du bist dran' : 'claude ist dran'}</span><div class="ser">${esc(jetzt.t)}</div>
-      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude macht es um 15 Uhr oder sofort, wenn du auf der Startseite „jetzt erledigen“ tippst</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">mit Unlimited – kostet keine Credits</div>`) : ''}
+      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude macht es um 15 Uhr. Eilt es? Sag's Claude direkt.</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">mit Unlimited – kostet keine Credits</div>`) : ''}
       ${jetzt.wo ? `<a class="puff sm ghost" style="margin-top:10px" href="javascript:void 0" data-akt="springe" data-ziel="${jetzt.wo}">dahin ↓</a>` : ''}</div>`
       : `<div class="jetzt"><span class="wer du">fertig</span><div class="ser">Abgeschlossen ✦</div></div>`}
     <details class="alle-schritte"><summary class="mono">alle schritte · ${schritte.filter(s => s.ok).length} von ${schritte.length} erledigt ▾</summary>
@@ -758,7 +756,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 21</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 22</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
