@@ -351,7 +351,7 @@ function start() {
     const neu = seit ? alle.filter(x => String(x.datum) > seit) : alle.slice(0, 3);
     return neu.length ? `<div class="neu-box"><div class="mono acc">neu seit deinem letzten besuch</div>${neu.slice(0, 6).map(x => `<a class="neu-z" href="${x.piece ? '#/piece/' + esc(x.piece) : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a>`).join('')}</div>` : ''; })()}
   ${neueInspos() ? `<a class="naechster neu-inspo" href="#/stil"><div class="mono acc">heute neu</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos()} Inspos warten auf dein ♥ →</div></a>` : ''}
-  ${(() => { const offen = alle.filter(x => !roheIdee(x)).map(x => ({ x, j: fahrplan(x).jetzt })).filter(o => o.j && o.j.wer === 'du');
+  ${(() => { const offen = alle.filter(x => !roheIdee(x) && x.status !== 'fertig').map(x => ({ x, j: deinSchritt(x) })).filter(o => o.j);
     return offen.length ? `<div class="fahrplan" style="margin-top:26px"><div class="mono acc">als nächstes · du bist dran</div>
       ${offen.map(o => `<a class="todo" href="#/piece/${esc(o.x.id)}"><b class="dot" style="background:${esc(o.x.farbe)}"></b><span><span class="mono">${esc(o.x.name)} ${esc(o.x.zusatz || '')}</span><span class="ser">${esc(o.j.t)}</span></span><i>→</i></a>`).join('')}</div>` : ''; })()}
   <div class="mono grau" style="margin-top:26px">alle pieces · nächster schritt</div>
@@ -359,7 +359,7 @@ function start() {
     <a class="pz" href="#/piece/${esc(x.id)}"><div class="th" data-bild="${esc(x.titelbild || '')}" style="outline:2px solid ${esc(x.farbe)};outline-offset:2px"></div>
     <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(x.status)}</span> · ${esc(roheIdee(x) ? (x.naechsterSchritt || '') : (() => { const j = fahrplan(x).jetzt; return j ? (j.wer === 'du' ? 'du: ' : 'claude: ') + j.t : 'alles erledigt'; })())}</div></div></a>`).join('')}
   </div>
-  ${AUFTRAEGE.length ? `<div class="naechster" style="margin-top:26px"><div class="mono acc">offene aufträge an claude</div>${AUFTRAEGE.map(a => `<p class="txt">${esc(a.text)}</p>`).join('')}</div>` : ''}
+  ${claudeBox(claudeListe())}
   <div class="mono grau" style="margin-top:30px;line-height:1.6">${Q.online ? '' : 'offline – du siehst den letzten stand<br>'}arbeitstitel „atelier“ – name wird noch verfeinert</div>`;
 }
 
@@ -390,6 +390,41 @@ function fahrplan(p) {
   const jetzt = S.find(s => !s.ok);
   return { schritte: S, jetzt };
 }
+// Dein nächster Schritt bei einem Piece – auch wenn Claude gerade vorher noch etwas macht
+function deinSchritt(p) {
+  const s = fahrplan(p).schritte.find(s => !s.ok && (s.wer === 'du' || (s.ok_noetig && !s.wartet)));
+  if (!s) return null;
+  return s.wer === 'du' ? s : Object.assign({}, s, { t: 'Okay geben: ' + s.t });
+}
+// Was Claude als Nächstes macht (um 8 Uhr – oder sofort, wenn ihr sprecht). Inspos nicht.
+function claudeListe(nurPiece) {
+  const L = [];
+  const pz = id => findePiece(id);
+  AUFTRAEGE.forEach(a => L.push({ p: a.piece ? pz(a.piece) : null, t: a.art === 'varianten-neu' ? 'Neue Varianten nach deiner Richtung generieren'
+    : a.art === 'varianten' ? 'Varianten-Bilder generieren' : a.art === 'shooting' ? 'Shooting-Bilder generieren' : (a.text || 'Bilder generieren') }));
+  D.pieces.filter(p => p.status !== 'fertig').forEach(p => {
+    const n = IDEEN.filter(i => zuVon(i) === p.id && !(p.eingearbeitet || []).includes(i.id)).length;
+    if (n) L.push({ p, t: n === 1 ? 'Deine neue Antwort / Notiz einarbeiten' : `Deine ${n} neuen Antworten / Notizen einarbeiten` });
+  });
+  allePieces().filter(roheIdee).forEach(p => L.push({ p, t: 'Aus deiner Idee ein ganzes Piece bauen (Konzept, Fragen, 3 Varianten)' }));
+  // Claudes nächster eigener Schritt im Fahrplan (z. B. nach deiner Varianten-Wahl: Ausarbeiten)
+  D.pieces.filter(p => p.status !== 'fertig').forEach(p => {
+    const S = fahrplan(p).schritte, s = S.find(s => !s.ok && s.wer === 'claude' && !s.ok_noetig);
+    const vorher = s && S.slice(0, S.indexOf(s)).every(x => x.ok || x.wer === 'du');
+    if (s && vorher && (s.t.startsWith('Ausarbeiten') ? gewListe(p).length > 0 : true)) L.push({ p, t: s.t });
+  });
+  const ichNeu = IDEEN.filter(i => zuVon(i) === 'ich' && !((D.ich || {}).eingearbeitet || []).includes(i.id)).length;
+  if (ichNeu) L.push({ p: null, t: `${ichNeu} neue Antworten zu dir unter „Ich“ eintragen` });
+  const lose = IDEEN.filter(i => !i.zumPiece && !zuVon(i) && i.frage == null).length;
+  if (lose) L.push({ p: null, t: `${lose} lose ${lose === 1 ? 'Idee' : 'Ideen'} dem passenden Piece zuordnen` });
+  return nurPiece ? L.filter(x => x.p && x.p.id === nurPiece) : L;
+}
+function claudeBox(L, titel) {
+  if (!L.length) return '';
+  return `<div class="fahrplan claude-box" style="margin-top:26px"><div class="mono acc">${titel || 'claude macht als nächstes'}</div>
+    <div class="mono grau" style="margin:4px 0 6px">um 8 uhr – oder sofort, wenn du es sagst</div>
+    ${L.map(x => `${x.p ? `<a class="todo" href="#/piece/${esc(x.p.id)}">` : '<div class="todo">'}<b class="dot" style="background:${esc(x.p ? x.p.farbe : 'var(--acc)')}"></b><span>${x.p ? `<span class="mono">${esc(x.p.name)} ${esc(x.p.zusatz || '')}</span>` : ''}<span class="ser">${esc(x.t)}</span></span>${x.p ? '<i>→</i></a>' : '</div>'}`).join('')}</div>`;
+}
 function fahrplanHtml(p) {
   const { schritte, jetzt } = fahrplan(p);
   return `<div class="fahrplan">
@@ -399,7 +434,9 @@ function fahrplanHtml(p) {
       ${jetzt.wo ? `<a class="puff sm ghost" style="margin-top:10px" href="javascript:void 0" data-akt="springe" data-ziel="${jetzt.wo}">dahin ↓</a>` : ''}</div>`
       : `<div class="jetzt"><span class="wer du">fertig</span><div class="ser">Alles erledigt ✦</div></div>`}
     <ol class="schritte">${schritte.map(s => `<li class="${s.ok ? 'ok' : s === jetzt ? 'jetzt' : ''}"><b>${s.ok ? '✓' : s.wer === 'du' ? 'du' : 'cl'}</b><span>${esc(s.t)}</span></li>`).join('')}</ol>
-  </div>`;
+    ${(() => { const d = deinSchritt(p); return d && jetzt && d.t !== jetzt.t && jetzt.wer !== 'du' ? `<div class="mono" style="margin-top:10px">du kannst schon: <b>${esc(d.t)}</b></div>` : ''; })()}
+  </div>
+  ${claudeBox(claudeListe(p.id), 'claude macht hier als nächstes')}`;
 }
 
 function piece(id) {
@@ -659,7 +696,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 16</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 17</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
