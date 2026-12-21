@@ -291,3 +291,4 @@ button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border
 .var .vh{font-size:9px;opacity:.7;margin-top:2px;text-transform:lowercase}.var.gew .vh{opacity:1;color:var(--acct)}
 .schritt-sek>summary .tt{font-size:15px!important;line-height:1.1;min-width:0;overflow-wrap:anywhere}.schritt-sek>summary .zst{font-size:9px!important;text-align:right;max-width:38%}
 .schritt-sek>summary .tt{font-size:13px!important;letter-spacing:0!important;overflow-wrap:normal!important;white-space:nowrap}
+.varianten:has(.var.final){grid-template-columns:1fr!important}.var.final .bild{aspect-ratio:892/1600;height:auto}

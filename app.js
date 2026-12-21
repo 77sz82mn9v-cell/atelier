@@ -487,6 +487,7 @@ function piece(id) {
   const dazu = IDEEN.filter(i => gehoertZu(i, p) && i.frage == null && !i.zumPiece);
   const gl = gewListe(p), gew = gl.join(' + ');
   const frOk = fragenStand(p).fertig || !(p.fragen || []).length; // erst Fragen, dann Varianten
+  const fin = !!p.variantenFinal; // Variante steht fest (z. B. selbst generiert) – nichts mehr zu wählen
   const hookWahl = AUSWAHL.hooks[p.id];
   const { schritte, jetzt } = roheIdee(p) ? { schritte: [], jetzt: null } : fahrplan(p);
   // Jeder Abschnitt = ein Schritt im Ablauf: erledigt (zu), jetzt dran (offen), kommt später (zu, antippen = ansehen)
@@ -508,14 +509,14 @@ function piece(id) {
         <div class="antwortbox" id="ab-${k}"><button class="puff sm ${a ? 'ghost' : ''}" data-akt="frage-auf" data-k="${k}">${a ? 'ändern' : '🎙 antworten'}</button></div></div></div>`; }).join('')}`; })()
     : `<div class="leer-hinweis">Claude schreibt dir hier Fragen zu genau diesem Piece.</div>`;
   const variantenHtml = `${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
-      <div class="var ${gl.includes(x.kurz) ? 'gew' : ''} ${frOk ? '' : 'gesperrt'}" ${frOk ? `data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}"` : ''}>
+      <div class="var ${gl.includes(x.kurz) ? 'gew' : ''} ${frOk || fin ? '' : 'gesperrt'} ${fin ? 'final' : ''}" ${frOk && !fin ? `data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}"` : ''}>
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">bild kommt</span></div>`}
-        <div class="vt">${esc(x.kurz)}${gl.includes(x.kurz) ? ' ✓' : ''}</div>${frOk ? `<div class="vh mono">${gl.includes(x.kurz) ? 'deine wahl' : gl.length ? 'tippen = dazu' : 'tippen = wählen'}</div>` : ''}<div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
+        <div class="vt">${esc(x.kurz)}${gl.includes(x.kurz) ? ' ✓' : ''}</div>${frOk && !fin ? `<div class="vh mono">${gl.includes(x.kurz) ? 'deine wahl' : gl.length ? 'tippen = dazu' : 'tippen = wählen'}</div>` : ''}<div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
       </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach deinen Antworten: 3 klar unterschiedliche Varianten, nur das Teil.</div>`}
-    ${gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>${gl.length > 1 ? `Varianten ${esc(gew)} sind deine Wahl` : `Variante ${esc(gew)} ist deine Wahl`} – gespeichert. Damit geht's weiter.<br><span class="mono grau">Weitere antippen = dazunehmen, nochmal antippen = abwählen.</span></span></div>` : ''}
+    ${fin ? `<div class="gewaehlt-ok"><b>✓</b><span>Steht fest – das ist dein finales Teil. Damit geht's weiter.</span></div>` : gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>${gl.length > 1 ? `Varianten ${esc(gew)} sind deine Wahl` : `Variante ${esc(gew)} ist deine Wahl`} – gespeichert. Damit geht's weiter.<br><span class="mono grau">Weitere antippen = dazunehmen, nochmal antippen = abwählen.</span></span></div>` : ''}
     ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
-    ${!frOk && (p.varianten || []).length ? `<div class="leer-hinweis" style="border-style:solid">Erst die Fragen beantworten – dann wählst du hier, oder sagst, dass keine passt.</div>` : ''}
-    ${frOk && (p.varianten || []).some(x => x.bild) ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'varianten-neu')
+    ${!frOk && !fin && (p.varianten || []).length ? `<div class="leer-hinweis" style="border-style:solid">Erst die Fragen beantworten – dann wählst du hier, oder sagst, dass keine passt.</div>` : ''}
+    ${frOk && !fin && (p.varianten || []).some(x => x.bild) ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'varianten-neu')
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
       : `<div id="keineBox" style="margin-top:14px"><button class="puff sm ghost" data-akt="keine-auf" data-id="${esc(p.id)}">keine passt so richtig →</button></div>`) : ''}
     ${(p.bitten || []).map(b => `<div class="leer-hinweis">${esc(b)}</div>`).join('')}`;
@@ -555,7 +556,7 @@ function piece(id) {
     </div></details>
 
   ${block('fragen', 'Fragen', 'Fragen', 'Tipp eine Frage an, die du beantworten willst – in welcher Reihenfolge du magst. Sag einfach frei, was du denkst.', fragenHtml)}
-  ${p.ohneVarianten ? '' : block('varianten', 'Varianten', 'Varianten', frOk ? 'Tipp eine oder mehrere an. Bild antippen = groß ansehen.' : '', variantenHtml)}
+  ${p.ohneVarianten ? '' : block('varianten', p.variantenFinal ? 'Variante' : 'Varianten', 'Varianten', p.variantenFinal ? 'Bild antippen = groß ansehen.' : frOk ? 'Tipp eine oder mehrere an. Bild antippen = groß ansehen.' : '', variantenHtml)}
   ${block('ausarbeiten', 'Ausarbeiten', 'Ausarbeiten', '', (p.ausarbeiten || []).length ? p.ausarbeiten.map(a => `<div class="shot"><b>✦</b><span>${esc(a)}</span></div>`).join('') : `<div class="leer-hinweis">Details, Material und Nähnotizen – schreibt Claude nach deiner Varianten-Wahl.</div>`)}
   ${block('shooting', 'Shooting', 'Shooting', jetzt && jetzt.st === 'Shooting' && jetzt.ok_noetig && !jetzt.wartet ? 'Gib oben im Fahrplan das Okay – dann generiert Claude die Bilder.' : '', shootingHtml)}
   ${block('video', 'Video', 'Video', 'Wähl deinen Hook, film nach dem Ablauf – danach unten abhaken.', videoHtml)}
@@ -756,7 +757,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 22</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 23</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
