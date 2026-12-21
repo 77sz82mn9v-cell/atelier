@@ -193,6 +193,14 @@ function waehlerHtml(ziel, aktuell, aus, leer) {
     <div class="waehler-feld" hidden><input class="suche waehler-suche" type="search" placeholder="⌕ piece suchen – 2 buchstaben reichen" autocomplete="off"><div class="waehler-liste"></div></div>
   </div>`;
 }
+// Gewählte Varianten: eine oder mehrere (in auswahl.json als Text oder Liste)
+function gewListe(p) {
+  const a = AUSWAHL.varianten[p.id];
+  if (Array.isArray(a)) return a;
+  if (a) return [a];
+  if (p.alleVarianten) return (p.varianten || []).map(x => x.kurz);
+  return p.gewaehlt ? [p.gewaehlt] : [];
+}
 function allePieces() {
   // Ideen, aus denen Claude schon ein Piece gebaut hat (Feld ausIdee), nicht doppelt zeigen
   const gebaut = new Set(D.pieces.map(p => p.ausIdee).filter(Boolean));
@@ -364,7 +372,7 @@ function fahrplan(p) {
   const beantwortet = fr.filter((f, k) => IDEEN.some(i => i.passtZu === p.id && i.frage === k && i.frageText === f)).length;
   const vars = p.varianten || [];
   const varBilder = vars.filter(v => v.bild).length;
-  const gew = AUSWAHL.varianten[p.id] || p.gewaehlt;
+  const gew = gewListe(p).length > 0;
   const shoot = p.shooting || {};
   const hook = AUSWAHL.hooks[p.id];
   const auftrag = art => AUFTRAEGE.some(a => a.piece === p.id && a.art === art);
@@ -403,7 +411,7 @@ function piece(id) {
   const shoot = p.shooting || {};
   const v = p.video;
   const dazu = IDEEN.filter(i => zuVon(i) === p.id && i.frage == null && !i.zumPiece);
-  const gew = AUSWAHL.varianten[p.id] || p.gewaehlt;
+  const gl = gewListe(p), gew = gl.join(' + ');
   const hookWahl = AUSWAHL.hooks[p.id];
   let n = 0; const sek = t => `<div class="mono">${nr2(++n)} / ${t}</div>`;
   return `${drip(1)}
@@ -411,8 +419,8 @@ function piece(id) {
   <div class="syne gross kopf" style="font-size:min(72px,calc((min(100vw,480px) - 48px) / ${(Math.max(4, ...String(p.name).split(/\s+/).map(w => w.length)) * 1.06).toFixed(2)}))">${esc(p.name)}${p.zusatz ? `<br><span class="ser acc" style="text-transform:none;font-size:1.12em;letter-spacing:0">${esc(p.zusatz)}</span>` : ''}</div>
   <div id="nameBox"><button class="mono name-aendern" data-akt="name-auf" data-id="${esc(p.id)}">✎ name ändern</button></div>
   <div class="statusleiste">${STATI.map((s, k) => `<span class="${k === si ? 'jetzt' : k < si ? 'da' : ''}">${esc(s)}</span>`).join('')}</div>
-  ${(() => { const v = (p.varianten || []).find(x => x.kurz === gew && x.bild); const hb = v ? v.bild : p.titelbild;
-    return hb ? `<div class="piece-bild">${bild(hb, 'position:relative;inset:auto;width:100%;height:100%;border-radius:10px;cursor:zoom-in', '', `data-lupe="${esc(hb)}" data-lupetext="${esc(p.name + (v ? ' – ' + v.titel : ''))}"`)}<div class="tape" style="left:34%;top:-9px;transform:rotate(-3deg)"></div>${v ? `<div class="sticker" style="right:-14px;bottom:-12px;width:58px;height:58px;font-size:9px;transform:rotate(10deg)">${esc(v.kurz)}<br>gewählt</div>` : ''}</div>` : ''; })()}
+  ${(() => { const v = (p.varianten || []).find(x => gl.includes(x.kurz) && x.bild); const hb = v ? v.bild : p.titelbild;
+    return hb ? `<div class="piece-bild">${bild(hb, 'position:relative;inset:auto;width:100%;height:100%;border-radius:10px;cursor:zoom-in', '', `data-lupe="${esc(hb)}" data-lupetext="${esc(p.name + (v ? ' – ' + v.titel : ''))}"`)}<div class="tape" style="left:34%;top:-9px;transform:rotate(-3deg)"></div>${v ? `<div class="sticker" style="right:-14px;bottom:-12px;width:58px;height:58px;font-size:9px;transform:rotate(10deg)">${esc(gl.join('+'))}<br>gewählt</div>` : ''}</div>` : ''; })()}
   ${roheIdee(p) ? `<div class="naechster"><div class="mono acc">nächster schritt</div><div class="ser" style="font-size:22px;line-height:1.1;margin-top:4px">${esc(p.naechsterSchritt || '–')}</div></div>` : fahrplanHtml(p)}
 
   <section class="sek">${sek('inspo + moodboard')}
@@ -435,11 +443,11 @@ function piece(id) {
 
   <section class="sek" id="varianten">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew ? '' : ' — tipp eine an'}` : 'varianten')}
     ${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
-      <div class="var ${gew === x.kurz ? 'gew' : ''}" data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}">
+      <div class="var ${gl.includes(x.kurz) ? 'gew' : ''}" data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}">
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">+ gen</span></div>`}
-        <div class="vt">${esc(x.kurz)}${gew === x.kurz ? ' ✓ deine' : ' · tippen = wählen'}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
+        <div class="vt">${esc(x.kurz)}${gl.includes(x.kurz) ? ' ✓ deine' : gl.length ? ' · tippen = dazuwählen' : ' · tippen = wählen'}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
       </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach dem Konzept: 3 klar unterschiedliche Bilder.</div>`}
-    ${gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>Variante ${esc(gew)} ist deine Wahl – gespeichert. Damit geht's weiter.<br><span class="mono grau">Nochmal antippen = abwählen. Bild antippen = groß ansehen.</span></span></div>` : ''}
+    ${gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>${gl.length > 1 ? `Varianten ${esc(gew)} sind deine Wahl` : `Variante ${esc(gew)} ist deine Wahl`} – gespeichert. Damit geht's weiter.<br><span class="mono grau">Du kannst mehrere wählen: weitere antippen = dazunehmen, nochmal antippen = abwählen. Bild antippen = groß ansehen.</span></span></div>` : ''}
     ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
     ${(p.varianten || []).some(x => x.bild) ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'varianten-neu')
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
@@ -651,7 +659,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 15</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 16</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -805,11 +813,20 @@ document.addEventListener('click', async e => {
     else if (akt === 'hook' || akt === 'variante') {
       const art = akt === 'hook' ? 'hooks' : 'varianten', id = knopf.dataset.id;
       const wert = akt === 'hook' ? Number(knopf.dataset.k) : knopf.dataset.k;
-      if (AUSWAHL[art][id] === wert) delete AUSWAHL[art][id]; else AUSWAHL[art][id] = wert;
+      let meldung;
+      if (akt === 'hook') {
+        if (AUSWAHL.hooks[id] === wert) { delete AUSWAHL.hooks[id]; meldung = 'Auswahl aufgehoben'; } else { AUSWAHL.hooks[id] = wert; meldung = 'Hook gewählt'; }
+      } else {
+        // Varianten: mehrere möglich – antippen nimmt dazu oder wieder weg
+        const p = findePiece(id), alt = p ? gewListe(p) : [];
+        const neu = alt.includes(wert) ? alt.filter(k => k !== wert) : [...alt, wert].sort();
+        if (neu.length) AUSWAHL.varianten[id] = neu; else delete AUSWAHL.varianten[id];
+        meldung = !neu.length ? 'Auswahl aufgehoben' : alt.includes(wert) ? 'Variante ' + wert + ' abgewählt' : (neu.length > 1 ? 'Varianten ' + neu.join(' + ') + ' gewählt' : 'Variante ' + wert + ' gewählt');
+      }
       AUSWAHL.geaendert = new Date().toISOString();
       zeige.halten = true; zeige();
       spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl'));
-      toast(AUSWAHL[art][id] == null ? 'Auswahl aufgehoben' : (akt === 'hook' ? 'Hook gewählt' : 'Variante ' + wert + ' gewählt'));
+      toast(meldung);
     }
     else if (akt === 'gefilmt') {
       const id = knopf.dataset.id;
