@@ -272,3 +272,21 @@ button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border
 .inspo-senden button[disabled]{opacity:.4}
 .test .tb.markiert{outline:4px solid #0d0d0d;outline-offset:2px}.test .tb.markiert .n{background:var(--acc);color:#000}
 .mini-reihe{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.mini{width:40px;height:52px;border-radius:5px;background:#d9d2c5 center/cover;display:inline-block;cursor:zoom-in}
+/* Piece-Seite: Abschnitte = Schritte im Ablauf */
+.schritt-sek{border-radius:20px;background:var(--karte,#fff);box-shadow:0 6px 16px rgba(60,40,20,.10);margin-top:14px;overflow:hidden}
+.schritt-sek>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer}
+.schritt-sek>summary::-webkit-details-marker{display:none}
+.schritt-sek .nr{flex:none;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 13px Syne,sans-serif;border:2px solid var(--acct,#000)}
+.schritt-sek .tt{flex:1;font:800 17px Syne,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.schritt-sek .zst{flex:none;font-size:10px;opacity:.7}
+.schritt-sek.fertig .nr{background:var(--acct,#000);color:var(--karte,#fff)}
+.schritt-sek.jetzt{outline:3px solid var(--acc);outline-offset:0}.schritt-sek.jetzt .nr{background:var(--acc);border-color:var(--acc);color:#000}.schritt-sek.jetzt .zst{opacity:1;color:var(--acct)}
+.schritt-sek.spaeter .tt{opacity:.6}
+.schritt-sek[open]>summary{border-bottom:1px dashed var(--linie,#ccc)}
+.schritt-sek .sek-inhalt{padding:4px 16px 18px}
+.schritt-sek .hilfe{font-size:13px;line-height:1.45;margin:10px 0 6px;opacity:.85}
+.schritt-sek.info .nr{font-family:'Instrument Serif',serif;font-style:italic}
+.alle-schritte{margin-top:12px}.alle-schritte>summary{cursor:pointer;list-style:none;opacity:.75}.alle-schritte>summary::-webkit-details-marker{display:none}
+.frage .antwort{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.frage .antwort.ganz{display:block}
+.var .vh{font-size:9px;opacity:.7;margin-top:2px;text-transform:lowercase}.var.gew .vh{opacity:1;color:var(--acct)}
+.schritt-sek>summary .tt{font-size:15px!important;line-height:1.1;min-width:0;overflow-wrap:anywhere}.schritt-sek>summary .zst{font-size:9px!important;text-align:right;max-width:38%}
