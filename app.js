@@ -167,6 +167,32 @@ async function ladeAlles() {
   geladenUm = Date.now(); seitenVeraltet();
 }
 
+// ---------- „gehört zu“-Wähler: Suche statt langer Liste ----------
+const ZULETZT = () => { try { return JSON.parse(LS.get('zuletzt') || '[]'); } catch (e) { return []; } };
+function merkeZuletzt(id) { LS.set('zuletzt', JSON.stringify([id, ...ZULETZT().filter(x => x !== id)].slice(0, 5))); }
+function waehlerListe(q, aus) {
+  const alle = allePieces().filter(p => p.id !== aus);
+  q = (q || '').trim().toLowerCase();
+  let treffer, titel;
+  if (q) {
+    treffer = alle.filter(p => `${p.name} ${p.zusatz || ''} ${p.farbname || ''}`.toLowerCase().includes(q)).slice(0, 10);
+    titel = treffer.length ? '' : 'nichts gefunden';
+  } else {
+    const zul = ZULETZT().map(id => alle.find(p => p.id === id)).filter(Boolean);
+    const aktiv = alle.filter(p => p.status !== 'fertig' && !zul.includes(p))
+      .sort((a, b) => String(b.geaendert || '').localeCompare(String(a.geaendert || '')));
+    treffer = [...zul, ...aktiv].slice(0, 6);
+    titel = zul.length ? 'zuletzt + aktuell' : 'aktuell';
+  }
+  return `${titel ? `<div class="mono grau" style="font-size:12px;margin:8px 0 4px">${titel}</div>` : ''}<div class="reihe" style="flex-wrap:wrap;gap:8px">${treffer.map(p => `<button class="chip" data-akt="waehler-wahl" data-id="${esc(p.id)}" style="border-color:${esc(p.farbe || 'currentColor')}">${esc(p.name)}${p.zusatz ? ' ' + esc(p.zusatz) : ''}</button>`).join('')}</div>`;
+}
+function waehlerHtml(ziel, aktuell, aus, leer) {
+  const p = aktuell ? findePiece(aktuell) : null;
+  return `<div class="waehler" data-ziel="${esc(ziel)}" data-aus="${esc(aus || '')}">
+    ${p ? `<button class="zuordnen" data-akt="waehler-weg">→ ${esc(p.name)} ✕</button>` : `<button class="zuordnen" data-akt="waehler-auf">${esc(leer)}</button>`}
+    <div class="waehler-feld" hidden><input class="suche waehler-suche" type="search" placeholder="⌕ piece suchen – 2 buchstaben reichen" autocomplete="off"><div class="waehler-liste"></div></div>
+  </div>`;
+}
 function allePieces() {
   // Ideen, aus denen Claude schon ein Piece gebaut hat (Feld ausIdee), nicht doppelt zeigen
   const gebaut = new Set(D.pieces.map(p => p.ausIdee).filter(Boolean));
@@ -495,7 +521,6 @@ function ideen() {
   const lose = i => !i.zumPiece && !zuVon(i) && i.frage == null;
   const offen = IDEEN.filter(lose).length;
   const warten = WARTE().length;
-  const opts = allePieces().map(p => `<option value="${esc(p.id)}" ${ideeEntwurf.passtZu === p.id ? 'selected' : ''}>${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('');
   return `${drip(3)}
   <div class="top"><span class="mono">kein druck</span><span class="mono">${warten ? `${warten} wartet auf netz · ` : ''}${offen} lose</span></div>
   <div class="syne mega kopf">IDE<br><span class="out">EN</span><span class="acc">*</span></div>
@@ -505,8 +530,8 @@ function ideen() {
     <div class="reihe">
       <button class="puff sm" data-akt="sprechen" id="sprechKnopf">🎙 sprechen</button>
       <button class="puff sm ghost" data-akt="idee-bild">+ bild</button>
-      <select id="passtZu" aria-label="passt zu"><option value="">passt zu …</option>${opts}</select>
     </div>
+    ${waehlerHtml('neu', ideeEntwurf.passtZu, '', '+ passt zu …')}
     <div style="margin-top:10px;text-align:right"><button class="puff" data-akt="idee-speichern">festhalten</button></div>
   </div>
   <input id="ideeSuche" class="suche" type="search" placeholder="⌕ alle ideen durchsuchen …" autocomplete="off">
@@ -516,7 +541,7 @@ function ideen() {
 function ideeKarte(i, k) {
   const zu = zuVon(i) === 'ich' ? { name: 'Ich' } : zuVon(i) ? findePiece(zuVon(i)) : null;
   const ziele = allePieces().filter(p => p.id !== 'idee-' + i.id);
-  const zuordnen = !zu && !i.zumPiece && ziele.length ? `<select class="zuordnen" data-p="${esc(i._pfad)}" aria-label="gehört zu"><option value="">+ gehört zu …</option>${ziele.map(p => `<option value="${esc(p.id)}">${esc(p.name)} ${esc(p.zusatz || '')}</option>`).join('')}</select>` : '';
+  const zuordnen = !zu && !i.zumPiece && ziele.length ? waehlerHtml(i._pfad, null, 'idee-' + i.id, '+ gehört zu …') : '';
   const unten = `${i._wartet ? `<div class="mono" style="margin-top:8px;color:var(--acct)">⏳ wartet auf netz – wird automatisch hochgeladen</div>` : ''}${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ gehört zu: ${esc(zu.name)}${i.frage != null ? ' (antwort)' : ''}${i.passtZu ? '' : ' · von claude erkannt'}</div>` : ''}${zuordnen}
     <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acct)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
     <button class="puff sm ${k % 3 === 0 && !i.bild ? 'paper' : 'ghost'}" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div>`;
@@ -626,7 +651,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 14</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 15</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -686,6 +711,11 @@ $('#nav').addEventListener('pointerdown', e => {
 /* ---------- Aktionen ---------- */
 app.addEventListener('input', e => {
   if (e.target.id === 'ideeText') ideeEntwurf.text = e.target.value;
+  if (e.target.classList.contains('waehler-suche')) {
+    const w = e.target.closest('.waehler');
+    w.querySelector('.waehler-liste').innerHTML = waehlerListe(e.target.value, w.dataset.aus);
+    return;
+  }
   if (e.target.id === 'ideeSuche') {
     const q = e.target.value.trim().toLowerCase(); let n = 0;
     $$('.seite:not([hidden]) #ideenListe .ik').forEach(el => { const zeigen = q ? el.textContent.toLowerCase().includes(q) : !!el.dataset.lose; el.hidden = !zeigen; if (zeigen) n++; });
@@ -718,6 +748,24 @@ document.addEventListener('click', async e => {
     else if (akt === 'filter') { archivFilter = knopf.dataset.f; zeige(); }
     else if (akt === 'thema') { LS.set('thema', knopf.dataset.t); seitenVeraltet(); zeige.halten = true; zeige(); toast('Look: ' + THEMEN[knopf.dataset.t]); }
     else if (akt === 'idee-zu') { ideeEntwurf.passtZu = knopf.dataset.id; }
+    else if (akt === 'waehler-auf') {
+      const w = knopf.closest('.waehler'), feld = w.querySelector('.waehler-feld');
+      feld.hidden = !feld.hidden;
+      if (!feld.hidden) { w.querySelector('.waehler-liste').innerHTML = waehlerListe('', w.dataset.aus); w.querySelector('.waehler-suche').focus(); }
+    }
+    else if (akt === 'waehler-weg') {
+      const w = knopf.closest('.waehler');
+      if (w.dataset.ziel === 'neu') { ideeEntwurf.passtZu = ''; w.outerHTML = waehlerHtml('neu', '', '', '+ passt zu …'); }
+    }
+    else if (akt === 'waehler-wahl') {
+      const w = knopf.closest('.waehler'), id = knopf.dataset.id; merkeZuletzt(id);
+      if (w.dataset.ziel === 'neu') { ideeEntwurf.passtZu = id; w.outerHTML = waehlerHtml('neu', id, '', '+ passt zu …'); return; }
+      const i = IDEEN.find(x => x._pfad === w.dataset.ziel); if (!i) return;
+      const neu = Object.assign({}, i, { passtZu: id }); delete neu._pfad;
+      knopf.disabled = true;
+      try { await schreibe(i._pfad, JSON.stringify(neu, null, 2), 'Atelier-App: Idee zugeordnet'); i.passtZu = id; toast('zugeordnet ✦'); zeige.halten = true; zeige(); }
+      catch (err) { knopf.disabled = false; toast('Hat nicht geklappt: ' + err.message, 5000); }
+    }
     else if (akt === 'sprechen') sprechen(knopf);
     else if (akt === 'idee-bild') {
       const f = await waehleBild(); if (!f) return;

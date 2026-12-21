@@ -263,3 +263,4 @@ a,button{touch-action:manipulation}
 .bausteine .chip.an{background:var(--acc);color:#0d0d0d;border-color:var(--acc)}
 .gruppe-titel{margin-top:22px;color:var(--acct)}
 .gewaehlt-ok{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--karte);border:2px solid var(--acc);font-size:15px;line-height:1.35}.gewaehlt-ok b{color:var(--acct);font-size:20px}
+button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border-radius:18px;background:var(--karte);border:1.5px solid currentColor}.waehler-feld .suche{margin:0;width:100%}.waehler .chip{border:2px solid;border-radius:999px;padding:7px 12px;background:transparent;color:inherit;font:inherit;font-size:15px}
