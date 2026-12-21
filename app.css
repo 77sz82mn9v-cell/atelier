@@ -264,3 +264,11 @@ a,button{touch-action:manipulation}
 .gruppe-titel{margin-top:22px;color:var(--acct)}
 .gewaehlt-ok{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--karte);border:2px solid var(--acc);font-size:15px;line-height:1.35}.gewaehlt-ok b{color:var(--acct);font-size:20px}
 button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border-radius:18px;background:var(--karte);border:1.5px solid currentColor}.waehler-feld .suche{margin:0;width:100%}.waehler .chip{border:2px solid;border-radius:999px;padding:7px 12px;background:transparent;color:inherit;font:inherit;font-size:15px}
+.neu-z{align-items:center;justify-content:flex-start}.neu-z>a{flex:1;display:flex;justify-content:space-between;gap:10px;align-items:baseline;color:inherit;text-decoration:none}
+.neu-ok{flex:none;width:30px;height:30px;border-radius:50%;border:2px solid var(--acct,#000);background:transparent;font:800 14px Syne,sans-serif;color:var(--acct,#000);cursor:pointer;padding:0}
+.var.gesperrt{opacity:.55;cursor:default}
+.inspo-leiste{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.inspo-senden{position:sticky;top:8px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:16px;background:var(--karte,#fff);box-shadow:0 8px 20px rgba(60,40,20,.18)}
+.inspo-senden button[disabled]{opacity:.4}
+.test .tb.markiert{outline:4px solid #0d0d0d;outline-offset:2px}.test .tb.markiert .n{background:var(--acc);color:#000}
+.mini-reihe{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.mini{width:40px;height:52px;border-radius:5px;background:#d9d2c5 center/cover;display:inline-block;cursor:zoom-in}

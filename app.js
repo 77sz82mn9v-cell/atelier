@@ -11,7 +11,7 @@ const LS = {
   set: (k, v) => localStorage.setItem('atelier.' + k, v),
   del: k => localStorage.removeItem('atelier.' + k)
 };
-const STATI = ['Idee', 'Konzept', 'Moodboard', 'Visual', 'Shooting', 'Video', 'in Arbeit', 'fertig'];
+
 const RAW = 'application/vnd.github.raw';
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname);
 const app = $('#app');
@@ -99,7 +99,22 @@ function zuBase64(inhalt) {
   return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(inhalt); });
 }
 
-async function schreibe(pfad, inhalt, nachricht) {
+// Alles, was die App schreibt, geht nacheinander raus – gleichzeitige Speicherungen stören sich bei GitHub sonst
+let schreibKette = Promise.resolve();
+function schreibe(pfad, inhalt, nachricht) {
+  const los = () => schreibeJetzt(pfad, inhalt, nachricht);
+  const p = schreibKette.then(los, los);
+  schreibKette = p.catch(() => {});
+  return p;
+}
+async function schreibeJetzt(pfad, inhalt, nachricht, versuch = 0) {
+  try { return await schreibeEinmal(pfad, inhalt, nachricht); }
+  catch (err) {
+    if ((err.status === 409 || err.status === 422 || err.status >= 500) && versuch < 3) { await new Promise(r => setTimeout(r, 1200 * (versuch + 1))); return schreibeJetzt(pfad, inhalt, nachricht, versuch + 1); }
+    throw err;
+  }
+}
+async function schreibeEinmal(pfad, inhalt, nachricht) {
   if (DEMO) { Q.tree[pfad] = pfad; DEMO_SPEICHER[pfad] = inhalt; seitenVeraltet(); return; }
   const body = { message: nachricht || 'Atelier-App: ' + pfad, content: await zuBase64(inhalt) };
   if (Q.tree[pfad]) body.sha = Q.tree[pfad];
@@ -118,7 +133,7 @@ const WARTE = () => { try { return JSON.parse(LS.get('warte') || '[]'); } catch 
 async function schreibeSicher(pfad, inhalt, nachricht) {
   try { await schreibe(pfad, inhalt, nachricht); return true; }
   catch (err) {
-    if (err.status) throw err; // GitHub hat geantwortet (z. B. Schlüssel falsch) – kein Netzproblem
+    if (err.status === 401 || err.status === 403 || err.status === 404) throw err; // Schlüssel falsch – kein Netzproblem
     const w = WARTE().filter(x => x.pfad !== pfad);
     if (inhalt instanceof Blob) { await idb.set('warte:' + pfad, inhalt); w.push({ pfad, nachricht, blob: 1 }); }
     else w.push({ pfad, inhalt, nachricht });
@@ -179,7 +194,7 @@ function waehlerListe(q, aus) {
     titel = treffer.length ? '' : 'nichts gefunden';
   } else {
     const zul = ZULETZT().map(id => alle.find(p => p.id === id)).filter(Boolean);
-    const aktiv = alle.filter(p => p.status !== 'fertig' && !zul.includes(p))
+    const aktiv = alle.filter(p => statusVon(p) !== 'fertig' && !zul.includes(p))
       .sort((a, b) => String(b.geaendert || '').localeCompare(String(a.geaendert || '')));
     treffer = [...zul, ...aktiv].slice(0, 6);
     titel = zul.length ? 'zuletzt + aktuell' : 'aktuell';
@@ -214,7 +229,7 @@ function allePieces() {
 }
 const kurzName = t => { const w = String(t || 'Neue Idee').split(/\s+/).slice(0, 3).join(' '); return w.length > 22 ? w.slice(0, 22) + '…' : w; };
 const findePiece = id => allePieces().find(p => p.id === id);
-const aktuellesPiece = () => findePiece(D.aktuell) || allePieces().find(p => p.status !== 'fertig') || allePieces()[0];
+const aktuellesPiece = () => findePiece(D.aktuell) || allePieces().find(p => statusVon(p) !== 'fertig') || allePieces()[0];
 
 /* ---------- Hilfen fürs Rendern ---------- */
 const DRIPS = [
@@ -341,92 +356,98 @@ function start() {
     <div class="sticker" style="right:2px;top:270px;width:76px;height:76px;transform:rotate(-14deg)">Piece<br>${nr2(pos)}</div>
     <div class="start-name">
       <div class="ser" style="font-size:54px;line-height:.88">${esc(p.name)}${p.zusatz ? '<br>' + esc(p.zusatz) : ''}</div>
-      <div class="mono acc" style="margin-top:12px">${esc(p.status)}</div>
+      <div class="mono acc" style="margin-top:12px">${esc(statusVon(p))}</div>
       <div class="schritt">→ ${esc(roheIdee(p) ? (p.naechsterSchritt || 'weiter machen') : (() => { const j = fahrplan(p).jetzt; return j ? (j.wer === 'du' ? 'Du: ' : 'Claude: ') + j.t : 'Abgeschlossen ✓'; })())}</div>
       <div style="margin-top:14px"><a class="puff sm" href="#/piece/${esc(p.id)}">↳ weiter machen</a></div>
     </div>
   </div>` : `<p class="txt" style="margin-top:30px">Noch keine Pieces. Sprich eine Idee ein – Claude macht daraus ein Piece.</p>`}
   <div class="band syne"><span>${bandText}</span></div>
-  ${(() => { const seit = LS.get('besuch'); const alle = (D.neu || []).slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
-    const neu = seit ? alle.filter(x => String(x.datum) > seit) : alle.slice(0, 3);
-    return neu.length ? `<div class="neu-box"><div class="mono acc">neu seit deinem letzten besuch</div>${neu.slice(0, 6).map(x => `<a class="neu-z" href="${x.piece ? '#/piece/' + esc(x.piece) : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a>`).join('')}</div>` : ''; })()}
+  ${(() => { const weg = NEU_WEG(), grenze = new Date(Date.now() - 7 * 864e5).toISOString();
+    const neu = (D.neu || []).filter(x => String(x.datum) > grenze && !weg.includes(neuSchluessel(x))).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+    return neu.length ? `<div class="neu-box"><div class="mono acc">neu für dich</div><div class="mono grau" style="margin:2px 0 4px">○ antippen = gesehen, dann ist es weg</div>${neu.slice(0, 8).map(x => `<div class="neu-z"><button class="neu-ok" data-akt="neu-weg" data-s="${esc(neuSchluessel(x))}" aria-label="gesehen">○</button><a href="${x.piece ? '#/piece/' + esc(x.piece) : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a></div>`).join('')}</div>` : ''; })()}
   ${neueInspos() ? `<a class="naechster neu-inspo" href="#/stil"><div class="mono acc">heute neu</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos()} Inspos warten auf dein ♥ →</div></a>` : ''}
-  ${(() => { const offen = alle.map(x => ({ x, L: deineSchritte(x).filter(s => s.bereit) })).filter(o => o.L.length);
+  ${(() => { const offen = alle.map(x => ({ x, j: deinSchritt(x) })).filter(o => o.j);
     return offen.length ? `<div class="fahrplan" style="margin-top:26px"><div class="mono acc">als nächstes · du bist dran</div>
       <div class="mono grau" style="margin:4px 0 6px">jedes offene piece · dein nächster schritt</div>
-      ${offen.map(o => `<a class="todo" href="#/piece/${esc(o.x.id)}"><b class="dot" style="background:${esc(o.x.farbe)}"></b><span><span class="mono">${esc(o.x.name)} ${esc(o.x.zusatz || '')}</span><span class="ser">${esc(o.L[0].t)}</span>${o.L.length > 1 ? `<span class="mono grau" style="text-transform:none">geht auch schon: ${esc(o.L.slice(1).map(s => s.t).join(' · '))}</span>` : ''}</span><i>→</i></a>`).join('')}</div>` : ''; })()}
+      ${offen.map(o => `<a class="todo" href="#/piece/${esc(o.x.id)}"><b class="dot" style="background:${esc(o.x.farbe)}"></b><span><span class="mono">${esc(o.x.name)} ${esc(o.x.zusatz || '')}</span><span class="ser">${esc(o.j.t)}</span></span><i>→</i></a>`).join('')}</div>` : ''; })()}
   <div class="mono grau" style="margin-top:26px">alle pieces · nächster schritt</div>
   <div class="liste-pieces">${alle.map(x => `
     <a class="pz" href="#/piece/${esc(x.id)}"><div class="th" data-bild="${esc(x.titelbild || '')}" style="outline:2px solid ${esc(x.farbe)};outline-offset:2px"></div>
-    <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(x.status)}</span> · ${esc(roheIdee(x) ? (x.naechsterSchritt || '') : (() => { const j = fahrplan(x).jetzt; return j ? (j.wer === 'du' ? 'du: ' : 'claude: ') + j.t : 'abgeschlossen ✓'; })())}</div></div></a>`).join('')}
+    <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(statusVon(x))}</span> · ${esc(roheIdee(x) ? (x.naechsterSchritt || '') : (() => { const j = fahrplan(x).jetzt; return j ? (j.wer === 'du' ? 'du: ' : 'claude: ') + j.t : 'abgeschlossen ✓'; })())}</div></div></a>`).join('')}
   </div>
-  ${claudeBox(claudeListe())}
+  ${claudeBox(claudeListe(), '', true)}
   <div class="mono grau" style="margin-top:30px;line-height:1.6">${Q.online ? '' : 'offline – du siehst den letzten stand<br>'}arbeitstitel „atelier“ – name wird noch verfeinert</div>`;
 }
 
 // Wozu gehört eine Idee? Deine Wahl („passt zu“) zählt, sonst Claudes Zuordnung in atelier.json
+// „Neu für dich“: abgehakte Meldungen merkt sich das Handy
+const neuSchluessel = x => String(x.datum) + '|' + String(x.text).slice(0, 40);
+const NEU_WEG = () => { try { return JSON.parse(LS.get('neuWeg') || '[]'); } catch (e) { return []; } };
 const zuVon = i => i.passtZu || (D.zuordnung || {})[i.id] || null;
 const roheIdee = p => !!p.ausIdee && typeof p.ausIdee === "object";
-/* Fahrplan: aus den Daten berechnet, wer gerade dran ist (du oder Claude) */
-function fahrplan(p) {
+/* Fahrplan: streng der Reihe nach, aus den Daten berechnet. Abgehakt ist nur, was wirklich da ist. */
+const abgeschlossen = p => !!p.gefilmt || !!AUSWAHL.gefilmt[p.id];
+// Gehört eine Idee/Antwort zu diesem Piece? (auch über die Idee, aus der es entstand)
+const gehoertZu = (i, p) => { const z = zuVon(i); return !!z && (z === p.id || (typeof p.ausIdee === 'string' && z === 'idee-' + p.ausIdee)); };
+function fragenStand(p) {
   const fr = p.fragen || [];
   const beantwortet = fr.filter((f, k) => IDEEN.some(i => i.passtZu === p.id && i.frage === k && i.frageText === f)).length;
-  const vars = p.varianten || [];
-  const varBilder = vars.filter(v => v.bild).length;
-  const gew = gewListe(p).length > 0;
-  const shoot = p.shooting || {};
+  return { alle: fr.length, beantwortet, fertig: fr.length > 0 && beantwortet === fr.length };
+}
+function fahrplan(p) {
+  const F = fragenStand(p);
+  const vars = p.varianten || [], varBilder = vars.filter(v => v.bild).length, ohneV = !!p.ohneVarianten;
+  const shoot = p.shooting || {}, video = p.video || {}, hooks = video.hooks || [];
   const hook = AUSWAHL.hooks[p.id];
   const auftrag = art => AUFTRAEGE.some(a => a.piece === p.id && a.art === art);
-  const fertig = p.status === 'fertig';
   const S = [
-    { wer: 'claude', t: 'Konzept, Fragen und 3 Varianten beschreiben', ok: !!p.konzept || fertig || fr.length > 0 },
-    { wer: 'du', t: fr.length ? `Fragen beantworten (${beantwortet} von ${fr.length})` : 'Fragen beantworten', ok: fr.length > 0 && beantwortet === fr.length, wo: '#fragen' },
-    { wer: 'claude', t: auftrag('varianten-neu') ? 'Neue Varianten nach deiner Richtung generieren' : 'Varianten generieren', ok: !auftrag('varianten-neu') && ((vars.length && varBilder === vars.length) || fertig || !!p.ohneVarianten), ok_noetig: 'varianten', wartet: auftrag('varianten') },
-    { wer: 'du', t: vars.length > 1 ? 'Variante wählen (oder sagen: alle)' : 'Variante wählen', ok: !!gew || !!p.alleVarianten || !!p.ohneVarianten || (vars.length > 0 && vars.length < 2) || fertig, wo: '#varianten' },
-    { wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: (p.ausarbeiten || []).length > 0 },
-    { wer: 'claude', t: 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0, ok_noetig: 'shooting', wartet: auftrag('shooting') },
-    { wer: 'du', t: 'Hook wählen', ok: hook != null || !(p.video && (p.video.hooks || []).length > 1), wo: '#video' },
-    { wer: 'du', t: 'Video filmen und abhaken (dann ist das Piece abgeschlossen)', ok: !!p.gefilmt || !!AUSWAHL.gefilmt[p.id], wo: '#video' },
-  ];
+    { st: 'Idee', wer: 'claude', t: 'Fragen zu deinem Piece schreiben', ok: F.alle > 0 },
+    { st: 'Fragen', wer: 'du', t: F.alle ? `Fragen beantworten (${F.beantwortet} von ${F.alle})` : 'Fragen beantworten', ok: F.fertig, wo: '#fragen' },
+    { st: 'Fragen', wer: 'claude', t: 'Deine Antworten einarbeiten (Konzept)', ok: !!p.konzept && !IDEEN.some(i => gehoertZu(i, p) && !(p.eingearbeitet || []).includes(i.id)) },
+    ohneV ? null : { st: 'Varianten', wer: 'claude', t: auftrag('varianten-neu') ? 'Neue Varianten nach deiner Richtung generieren' : (vars.length ? 'Varianten-Bilder generieren' : '3 Varianten beschreiben und generieren'),
+      ok: !auftrag('varianten-neu') && vars.length > 0 && varBilder === vars.length, ok_noetig: 'varianten', wartet: auftrag('varianten') || auftrag('varianten-neu') },
+    ohneV ? null : { st: 'Varianten', wer: 'du', t: vars.length === 1 ? 'Variante bestätigen' : 'Variante wählen (eine oder mehrere)', ok: gewListe(p).length > 0, wo: '#varianten' },
+    { st: 'Ausarbeiten', wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: !!p.ausgearbeitet },
+    { st: 'Shooting', wer: 'claude', t: 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0, ok_noetig: 'shooting', wartet: auftrag('shooting') },
+    { st: 'Video', wer: 'claude', t: 'Video-Ablauf und Hooks schreiben', ok: hooks.length > 0 && (video.ablauf || []).length > 0 },
+    { st: 'Video', wer: 'du', t: 'Hook wählen', ok: hook != null || hooks.length === 1, wo: '#video' },
+    { st: 'Video', wer: 'du', t: 'Video filmen und abhaken (dann ist das Piece abgeschlossen)', ok: abgeschlossen(p), wo: '#video' },
+  ].filter(Boolean);
   if (abgeschlossen(p)) S.forEach(s => { s.ok = true; });
   const jetzt = S.find(s => !s.ok);
   return { schritte: S, jetzt };
 }
-// Dein nächster Schritt bei einem Piece – auch wenn Claude gerade vorher noch etwas macht
-// Abgeschlossen: Status fertig oder Video abgehakt
-const abgeschlossen = p => p.status === 'fertig' || !!p.gefilmt || !!AUSWAHL.gefilmt[p.id];
-// Alle deine offenen Schritte bei einem Piece, bis zum Video. bereit = geht jetzt schon
-function deineSchritte(p) {
-  if (abgeschlossen(p) || roheIdee(p)) return [];
-  const S = fahrplan(p).schritte, vars = p.varianten || [];
-  return S.filter(s => !s.ok && (s.wer === 'du' || (s.ok_noetig && !s.wartet))).map(s => {
-    const i = S.indexOf(s);
-    let bereit;
-    if (s.wer !== 'du') bereit = S.slice(0, i).every(x => x.ok || x.wo === '#fragen');
-    else if (s.wo === '#fragen') bereit = true;
-    else if (s.wo === '#varianten') bereit = vars.some(v => v.bild);
-    else if (s.t === 'Hook wählen') bereit = !!(p.video && (p.video.hooks || []).length);
-    else bereit = S.slice(0, i).every(x => x.ok);
-    return { t: s.wer === 'du' ? s.t : 'Okay geben: ' + s.t, bereit };
-  });
+// Status kommt aus dem Fahrplan – nicht mehr von Hand
+const STATI = ['Idee', 'Fragen', 'Varianten', 'Ausarbeiten', 'Shooting', 'Video', 'fertig'];
+function statusVon(p) {
+  if (roheIdee(p)) return 'Idee';
+  if (abgeschlossen(p)) return 'fertig';
+  const j = fahrplan(p).jetzt; return j ? j.st : 'fertig';
 }
-function deinSchritt(p) { return deineSchritte(p).find(s => s.bereit) || null; }
-// Was Claude als Nächstes macht (um 8 Uhr – oder sofort, wenn ihr sprecht). Inspos nicht.
+// Dein nächster Schritt bei einem Piece: nur wenn du jetzt dran bist (streng der Reihe nach)
+function deinSchritt(p) {
+  if (abgeschlossen(p) || roheIdee(p)) return null;
+  const j = fahrplan(p).jetzt;
+  if (!j) return null;
+  if (j.wer === 'du') return j;
+  if (j.ok_noetig && !j.wartet) return Object.assign({}, j, { t: 'Okay geben: ' + j.t });
+  return null;
+}
+// Was Claude als Nächstes macht (um 15 Uhr – oder sofort per Knopf). Inspos nicht.
 function claudeListe(nurPiece) {
   const L = [];
   const pz = id => findePiece(id);
-  AUFTRAEGE.forEach(a => L.push({ p: a.piece ? pz(a.piece) : null, t: a.art === 'varianten-neu' ? 'Neue Varianten nach deiner Richtung generieren'
+  AUFTRAEGE.filter(a => a.art !== 'jetzt').forEach(a => L.push({ p: a.piece ? pz(a.piece) : null, t: a.art === 'varianten-neu' ? 'Neue Varianten nach deiner Richtung generieren'
     : a.art === 'varianten' ? 'Varianten-Bilder generieren' : a.art === 'shooting' ? 'Shooting-Bilder generieren' : (a.text || 'Bilder generieren') }));
   D.pieces.filter(p => !abgeschlossen(p)).forEach(p => {
-    const n = IDEEN.filter(i => zuVon(i) === p.id && !(p.eingearbeitet || []).includes(i.id)).length;
+    const n = IDEEN.filter(i => gehoertZu(i, p) && !(p.eingearbeitet || []).includes(i.id)).length;
     if (n) L.push({ p, t: n === 1 ? 'Deine neue Antwort / Notiz einarbeiten' : `Deine ${n} neuen Antworten / Notizen einarbeiten` });
   });
   allePieces().filter(roheIdee).forEach(p => L.push({ p, t: 'Aus deiner Idee ein ganzes Piece bauen (Konzept, Fragen, 3 Varianten)' }));
   // Claudes nächster eigener Schritt im Fahrplan (z. B. nach deiner Varianten-Wahl: Ausarbeiten)
   D.pieces.filter(p => !abgeschlossen(p)).forEach(p => {
-    const S = fahrplan(p).schritte, s = S.find(s => !s.ok && s.wer === 'claude' && !s.ok_noetig);
-    const vorher = s && S.slice(0, S.indexOf(s)).every(x => x.ok || x.wer === 'du');
-    if (s && vorher && (s.t.startsWith('Ausarbeiten') ? gewListe(p).length > 0 : true)) L.push({ p, t: s.t });
+    const j = fahrplan(p).jetzt;
+    if (j && j.wer === 'claude' && !j.ok_noetig && !j.t.startsWith('Deine Antworten')) L.push({ p, t: j.t });
   });
   const ichNeu = IDEEN.filter(i => zuVon(i) === 'ich' && !((D.ich || {}).eingearbeitet || []).includes(i.id)).length;
   if (ichNeu) L.push({ p: null, t: `${ichNeu} neue Antworten zu dir unter „Ich“ eintragen` });
@@ -434,10 +455,13 @@ function claudeListe(nurPiece) {
   if (lose) L.push({ p: null, t: `${lose} lose ${lose === 1 ? 'Idee' : 'Ideen'} dem passenden Piece zuordnen` });
   return nurPiece ? L.filter(x => x.p && x.p.id === nurPiece) : L;
 }
-function claudeBox(L, titel) {
+function claudeBox(L, titel, mitKnopf) {
   if (!L.length) return '';
+  const jetzt = AUFTRAEGE.find(a => a.art === 'jetzt');
   return `<div class="fahrplan claude-box" style="margin-top:26px"><div class="mono acc">${titel || 'claude macht als nächstes'}</div>
-    <div class="mono grau" style="margin:4px 0 6px">um 8 uhr – oder sofort, wenn du es sagst</div>
+    <div class="mono grau" style="margin:4px 0 6px">jeden tag um 15 uhr – oder sofort per knopf</div>
+    ${mitKnopf ? (jetzt ? `<div class="mono acc" style="margin:6px 0 8px">✓ angestoßen – claude fängt in spätestens 30 min an (laptop muss an sein)</div>`
+      : `<button class="puff sm" style="margin:6px 0 8px" data-akt="claude-jetzt">jetzt erledigen</button>`) : ''}
     ${L.map(x => `${x.p ? `<a class="todo" href="#/piece/${esc(x.p.id)}">` : '<div class="todo">'}<b class="dot" style="background:${esc(x.p ? x.p.farbe : 'var(--acc)')}"></b><span>${x.p ? `<span class="mono">${esc(x.p.name)} ${esc(x.p.zusatz || '')}</span>` : ''}<span class="ser">${esc(x.t)}</span></span>${x.p ? '<i>→</i></a>' : '</div>'}`).join('')}</div>`;
 }
 function fahrplanHtml(p) {
@@ -445,11 +469,10 @@ function fahrplanHtml(p) {
   return `<div class="fahrplan">
     <div class="mono acc">fahrplan</div>
     ${jetzt ? `<div class="jetzt"><span class="wer ${jetzt.wer}">${jetzt.wer === 'du' ? 'du bist dran' : 'claude ist dran'}</span><div class="ser">${esc(jetzt.t)}</div>
-      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude generiert, sobald ihr sprecht</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">kostet Credits – erst auf dein Okay</div>`) : ''}
+      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude macht es um 15 Uhr oder sofort, wenn du auf der Startseite „jetzt erledigen“ tippst</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">mit Unlimited – kostet keine Credits</div>`) : ''}
       ${jetzt.wo ? `<a class="puff sm ghost" style="margin-top:10px" href="javascript:void 0" data-akt="springe" data-ziel="${jetzt.wo}">dahin ↓</a>` : ''}</div>`
-      : `<div class="jetzt"><span class="wer du">fertig</span><div class="ser">Alles erledigt ✦</div></div>`}
+      : `<div class="jetzt"><span class="wer du">fertig</span><div class="ser">Abgeschlossen ✦</div></div>`}
     <ol class="schritte">${schritte.map(s => `<li class="${s.ok ? 'ok' : s === jetzt ? 'jetzt' : ''}"><b>${s.ok ? '✓' : s.wer === 'du' ? 'du' : 'cl'}</b><span>${esc(s.t)}</span></li>`).join('')}</ol>
-    ${(() => { const d = deinSchritt(p); return d && jetzt && d.t !== jetzt.t && jetzt.wer !== 'du' ? `<div class="mono" style="margin-top:10px">du kannst schon: <b>${esc(d.t)}</b></div>` : ''; })()}
   </div>
   ${claudeBox(claudeListe(p.id), 'claude macht hier als nächstes')}`;
 }
@@ -458,12 +481,13 @@ function piece(id) {
   const p = findePiece(id);
   if (!p) return `<div class="kopf"><p class="txt">Dieses Piece gibt es nicht (mehr). <a class="acc" href="#/">Zurück</a></p></div>`;
   setzeFarbe(p.farbe);
-  const si = STATI.indexOf(p.status);
+  const si = STATI.indexOf(statusVon(p));
   const mb = p.moodboard || {};
   const shoot = p.shooting || {};
   const v = p.video;
   const dazu = IDEEN.filter(i => zuVon(i) === p.id && i.frage == null && !i.zumPiece);
   const gl = gewListe(p), gew = gl.join(' + ');
+  const frOk = fragenStand(p).fertig || !(p.fragen || []).length; // erst Fragen, dann Varianten
   const hookWahl = AUSWAHL.hooks[p.id];
   let n = 0; const sek = t => `<div class="mono">${nr2(++n)} / ${t}</div>`;
   return `${drip(1)}
@@ -493,15 +517,16 @@ function piece(id) {
           <div class="antwortbox" id="ab-${k}"><button class="puff sm ${a ? 'ghost' : ''}" data-akt="frage-auf" data-k="${k}">${a ? 'ändern' : 'antworten'}</button></div></div></div>`; }).join('')}`; })() : ''}
   </section>
 
-  <section class="sek" id="varianten">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew ? '' : ' — tipp eine an'}` : 'varianten')}
+  <section class="sek" id="varianten">${sek((p.varianten || []).length ? `${p.varianten.length} varianten${gew || !frOk ? '' : ' — tipp eine an'}` : 'varianten')}
     ${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
-      <div class="var ${gl.includes(x.kurz) ? 'gew' : ''}" data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}">
+      <div class="var ${gl.includes(x.kurz) ? 'gew' : ''} ${frOk ? '' : 'gesperrt'}" ${frOk ? `data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}"` : ''}>
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">+ gen</span></div>`}
-        <div class="vt">${esc(x.kurz)}${gl.includes(x.kurz) ? ' ✓ deine' : gl.length ? ' · tippen = dazuwählen' : ' · tippen = wählen'}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
+        <div class="vt">${esc(x.kurz)}${!frOk ? '' : gl.includes(x.kurz) ? ' ✓ deine' : gl.length ? ' · tippen = dazuwählen' : ' · tippen = wählen'}</div><div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
       </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach dem Konzept: 3 klar unterschiedliche Bilder.</div>`}
     ${gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>${gl.length > 1 ? `Varianten ${esc(gew)} sind deine Wahl` : `Variante ${esc(gew)} ist deine Wahl`} – gespeichert. Damit geht's weiter.<br><span class="mono grau">Du kannst mehrere wählen: weitere antippen = dazunehmen, nochmal antippen = abwählen. Bild antippen = groß ansehen.</span></span></div>` : ''}
     ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
-    ${(p.varianten || []).some(x => x.bild) ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'varianten-neu')
+    ${!frOk && (p.varianten || []).length ? `<div class="leer-hinweis" style="border-style:solid">Erst die Fragen beantworten – dann wählst du hier, oder sagst, dass keine passt. So passen die Varianten zu deiner Vorstellung.</div>` : ''}
+    ${frOk && (p.varianten || []).some(x => x.bild) ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'varianten-neu')
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
       : `<div id="keineBox" style="margin-top:14px"><button class="puff sm ghost" data-akt="keine-auf" data-id="${esc(p.id)}">keine passt so richtig →</button></div>`) : ''}
   </section>
@@ -544,11 +569,11 @@ function archiv() {
   const alle = allePieces();
   const farben = [...new Map(alle.map(p => [p.farbname || 'Ohne', p.farbe])).entries()];
   const liste = alle.filter(p => archivFilter === 'Alle' || (p.farbname || 'Ohne') === archivFilter);
-  const gruppe = p => p.status === 'fertig' ? 'fertig' : p.status === 'Idee' ? 'idee' : 'arbeit';
+  const gruppe = p => statusVon(p) === 'fertig' ? 'fertig' : statusVon(p) === 'Idee' ? 'idee' : 'arbeit';
   const karte = p => `
     <a class="ak" href="#/piece/${esc(p.id)}">
       <div class="bild" data-bild="${esc(p.titelbild || '')}"></div><div class="tape"></div>
-      <div class="nm">${esc(p.name)} <span class="mono" style="color:${esc(p.farbe)}">${esc(p.status)}</span></div>
+      <div class="nm">${esc(p.name)} <span class="mono" style="color:${esc(p.farbe)}">${esc(statusVon(p))}</span></div>
       ${p.kollektion ? `<div class="mono grau">kollektion: ${esc(p.kollektion)}</div>` : ''}
     </a>`;
   const GRUPPEN = [['arbeit', 'in arbeit'], ['idee', 'ideen-stadium'], ['fertig', 'fertig']];
@@ -605,7 +630,8 @@ function ideeKarte(i, k) {
   const unten = `${i._wartet ? `<div class="mono" style="margin-top:8px;color:var(--acct)">⏳ wartet auf netz – wird automatisch hochgeladen</div>` : ''}${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ gehört zu: ${esc(zu.name)}${i.frage != null ? ' (antwort)' : ''}${i.passtZu ? '' : ' · von claude erkannt'}</div>` : ''}${zuordnen}
     <div class="aktionen">${i.zumPiece ? `<span class="mono" style="color:var(--acct)">✓ wird ein piece</span>` : `<button class="puff sm" data-akt="zum-piece" data-p="${esc(i._pfad)}">→ zum piece machen</button>`}
     <button class="puff sm ${k % 3 === 0 && !i.bild ? 'paper' : 'ghost'}" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div>`;
-  if (i.bild) return `<div class="idee zeile">${bild(i.bild, 'position:static', 'ib', `data-lupe="${esc(i.bild)}" data-lupetext="${esc(i.text)}"`)}<div style="flex:1;min-width:0"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div></div>`;
+  const mehr = (i.bilder || []).length > 1 ? `<div class="mini-reihe">${i.bilder.slice(1, 9).map(b => `<span class="mini" data-bild="${esc(b)}" data-lupe="${esc(b)}"></span>`).join('')}</div>` : '';
+  if (i.bild) return `<div class="idee zeile">${bild(i.bild, 'position:static', 'ib', `data-lupe="${esc(i.bild)}" data-lupetext="${esc(i.text)}"`)}<div style="flex:1;min-width:0"><div class="mono grau">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${mehr}${unten}</div></div>`;
   if (k % 3 === 2) return `<div class="idee strich"><div class="it">${esc(i.text)}</div><div class="mono grau" style="margin-top:6px">${datumKurz(i.datum)}</div>${unten}</div>`;
   return `<div class="idee papier">${k === 0 ? '<div class="tape" style="left:90px;top:-8px;transform:rotate(5deg)"></div>' : ''}<div class="mono" style="color:#888">${datumKurz(i.datum)}</div><div class="ser it">${esc(i.text)}</div>${unten}</div>`;
 }
@@ -688,16 +714,31 @@ function fragenZiel() {
   return findePiece(decodeURIComponent(location.hash.split('/')[2] || ''));
 }
 
+// Inspos: alle oder nur deine Herzen; „markieren“ = mehrere antippen und als Idee weiterschicken
+let inspoNurHerzen = false, inspoMarkieren = false;
+const inspoMarkiert = new Set();
+function inspoKachel(b, n, herz) {
+  const m = inspoMarkiert.has(b.id);
+  return `<div class="tb ${herz.has(b.id) ? 'fav' : ''} ${m ? 'markiert' : ''}" data-insp="${esc(b.id)}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.text || '')}">
+    <span class="n">${inspoMarkieren ? (m ? '✓' : '○') : n + 1}</span><button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${n + 1}">${herz.has(b.id) ? '♥' : '♡'}</button></div>`;
+}
 function inspoTage() {
   const alle = D.inspos || []; if (!alle.length) return '';
   const herz = new Set(HERZEN.herzen || []);
+  const leiste = `<div class="inspo-leiste" id="inspos">
+    <button class="puff sm ${inspoNurHerzen ? '' : 'ghost'}" data-akt="inspo-herzen">♥ meine herzen · ${alle.filter(i => herz.has(i.id)).length}</button>
+    <button class="puff sm ${inspoMarkieren ? '' : 'ghost'}" data-akt="inspo-markieren">${inspoMarkieren ? '✕ markieren beenden' : '☐ markieren → zu ideen'}</button></div>
+    ${inspoMarkieren ? `<div class="inspo-senden"><span class="mono">${inspoMarkiert.size} markiert · bild antippen = markieren</span><button class="puff sm" data-akt="inspo-zu-ideen" ${inspoMarkiert.size ? '' : 'disabled'}>→ als idee speichern</button></div>` : ''}`;
+  if (inspoNurHerzen) {
+    const liste = alle.filter(i => herz.has(i.id)).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+    return `<section class="sek" id="neu">${leiste}<div class="mono" style="margin-top:14px">deine herzen · ${liste.length} ♥ · alle tage</div>
+      ${liste.length ? `<div class="test">${liste.map((b, n) => inspoKachel(b, n, herz)).join('')}</div>` : `<div class="leer-hinweis">Noch keine Herzen. Tipp bei Inspos aufs ♡.</div>`}</section>`;
+  }
   const tage = [...new Set(alle.map(i => i.datum))].sort().reverse();
-  return tage.map((t, k) => { const liste = alle.filter(i => i.datum === t);
+  return leiste + tage.map((t, k) => { const liste = alle.filter(i => i.datum === t);
     return `<section class="sek" ${k === 0 ? 'id="neu"' : ''}><div class="mono">${k === 0 ? 'neue inspos' : 'inspos'} · ${datumKurz(t)} · ${liste.filter(i => herz.has(i.id)).length} ♥</div>
     ${k === 0 ? `<p class="txt">Jeden Tag neue von Claude – crazy, aber tragbar. Herz = mehr davon.</p>` : ''}
-    <div class="test">${liste.map((b, n) => `
-      <div class="tb ${herz.has(b.id) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.text || '')}">
-        <span class="n">${n + 1}</span><button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${n + 1}">${herz.has(b.id) ? '♥' : '♡'}</button></div>`).join('')}</div></section>`; }).join('');
+    <div class="test">${liste.map((b, n) => inspoKachel(b, n, herz)).join('')}</div></section>`; }).join('');
 }
 
 function setup() {
@@ -711,7 +752,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 18</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 19</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -797,6 +838,14 @@ document.addEventListener('click', async e => {
   // Varianten-Bild antippen = groß ansehen (der Text darunter wählt die Variante)
   const vbild = e.target.closest('.var [data-lupe]');
   if (vbild && Q.tree[vbild.dataset.lupe]) { lupe(vbild.dataset.lupe, vbild.dataset.lupetext); return; }
+  // Inspos markieren: Bild antippen = markieren statt groß ansehen
+  const ik = inspoMarkieren && !e.target.closest('[data-akt]') && e.target.closest('[data-insp]');
+  if (ik) {
+    const id = ik.dataset.insp; inspoMarkiert.has(id) ? inspoMarkiert.delete(id) : inspoMarkiert.add(id);
+    ik.classList.toggle('markiert', inspoMarkiert.has(id)); ik.querySelector('.n').textContent = inspoMarkiert.has(id) ? '✓' : '○';
+    const z = $('.seite:not([hidden]) .inspo-senden'); if (z) { z.querySelector('.mono').textContent = `${inspoMarkiert.size} markiert · bild antippen = markieren`; z.querySelector('button').disabled = !inspoMarkiert.size; }
+    return;
+  }
   const knopf = e.target.closest('[data-akt]');
   if (!knopf) {
     const l = e.target.closest('[data-lupe]'); if (l && (l.dataset.voll || Q.tree[l.dataset.lupe])) lupe(l.dataset.lupe, l.dataset.lupetext);
@@ -912,7 +961,7 @@ document.addEventListener('click', async e => {
     }
     else if (akt === 'baustein') { knopf.classList.toggle('an'); }
     else if (akt === 'keine-speichern') {
-      if (erkennung) erkennung.stop();
+      stoppeSprechen();
       const p = findePiece(knopf.dataset.id); if (!p) return;
       const bs = $$('.seite:not([hidden]) .bausteine .chip.an').map(b => b.dataset.b);
       const t = ($('#keineText').value || '').trim();
@@ -932,26 +981,51 @@ document.addEventListener('click', async e => {
       await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: Auftrag ' + art);
       AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Okay ist gespeichert ✦'); zeige.halten = true; zeige();
     }
+    else if (akt === 'inspo-herzen') { inspoNurHerzen = !inspoNurHerzen; zeige.halten = true; zeige(); $('#inspos') && $('#inspos').scrollIntoView({ block: 'start' }); }
+    else if (akt === 'inspo-markieren') { inspoMarkieren = !inspoMarkieren; inspoMarkiert.clear(); zeige.halten = true; zeige(); $('#inspos') && $('#inspos').scrollIntoView({ block: 'start' }); }
+    else if (akt === 'inspo-zu-ideen') {
+      const gew = (D.inspos || []).filter(i => inspoMarkiert.has(i.id)); if (!gew.length) return;
+      const id = neueId(), pfad = `ideen/${id}.json`;
+      const eintrag = { id, text: `Aus ${gew.length} Inspo${gew.length > 1 ? 's' : ''}: ` + gew.map(i => i.text).filter(Boolean).slice(0, 3).join(' · '), datum: new Date().toISOString(),
+        bild: gew[0].bild, bilder: gew.map(i => i.bild), inspos: gew.map(i => i.id), passtZu: null, zumPiece: false };
+      knopf.disabled = true; knopf.textContent = 'speichert …';
+      const ok = await schreibeSicher(pfad, JSON.stringify(eintrag, null, 2), 'Atelier-App: Inspos als Idee');
+      IDEEN = [Object.assign(eintrag, { _pfad: pfad }, ok ? {} : { _wartet: true }), ...IDEEN];
+      inspoMarkieren = false; inspoMarkiert.clear(); seitenVeraltet(); zeige.halten = true; zeige();
+      toast(ok ? 'Als Idee gespeichert ✦ – unter „Ideen“ kannst du sie einem Piece geben oder zum Piece machen' : 'Kein Netz – die Idee wird später hochgeladen', 4500);
+    }
+    else if (akt === 'neu-weg') {
+      const w = NEU_WEG(); w.push(knopf.dataset.s); LS.set('neuWeg', JSON.stringify(w.slice(-200)));
+      const z = knopf.closest('.neu-z'); knopf.textContent = '✓'; z.style.opacity = '.3';
+      setTimeout(() => { seitenVeraltet(); zeige.halten = true; zeige(); }, 350);
+    }
+    else if (akt === 'claude-jetzt') {
+      const id = neueId(), a = { id, art: 'jetzt', text: 'Bitte jetzt erledigen, was Claude als Nächstes vorhat', datum: new Date().toISOString() };
+      knopf.disabled = true; knopf.textContent = 'speichert …';
+      await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: jetzt erledigen');
+      AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Angestoßen ✦ Claude fängt in spätestens 30 Minuten an'); zeige.halten = true; zeige();
+    }
     else if (akt === 'frage-auf') {
-      const k = knopf.dataset.k, p = fragenZiel(); if (!p) return;
-      const alt = IDEEN.filter(i => i.passtZu === p.id && i.frage === Number(k) && i.frageText === p.fragen[k])[0];
-      $('#ab-' + k).innerHTML = `<div class="eingabe klein"><textarea id="antw-${k}" rows="3" placeholder="sag's einfach …">${esc(alt ? alt.text : '')}</textarea>
-        <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="antw-${k}">🎙 sprechen</button>
-        <button class="puff sm" data-akt="antwort-speichern" data-k="${k}">speichern</button></div></div>`;
-      const f = $('#antw-' + k); f.focus();
-      if (window.SpeechRecognition || window.webkitSpeechRecognition) sprechen($(`[data-feld="antw-${k}"]`));
+      const p = fragenZiel(); if (!p) return;
+      oeffneFrage(p, Number(knopf.dataset.k));
     }
     else if (akt === 'antwort-speichern') {
-      if (erkennung) erkennung.stop();
+      stoppeSprechen();
       const k = Number(knopf.dataset.k), p = fragenZiel(); if (!p) return;
       const text = ($('#antw-' + k).value || '').trim(); if (!text) { toast('Erst etwas sagen'); return; }
-      knopf.disabled = true; knopf.textContent = 'speichert …';
       const alt = IDEEN.filter(i => i.passtZu === p.id && i.frage === k && i.frageText === p.fragen[k])[0];
       const id = alt ? alt.id : neueId(), pfad = alt ? alt._pfad : `ideen/${id}.json`;
       const eintrag = { id, text, datum: new Date().toISOString(), bild: null, passtZu: p.id, zumPiece: false, frage: k, frageText: p.fragen[k] };
-      const ok = await schreibeSicher(pfad, JSON.stringify(eintrag, null, 2), 'Atelier-App: Antwort auf Frage ' + (k + 1));
-      IDEEN = [Object.assign(eintrag, { _pfad: pfad }, ok ? {} : { _wartet: true }), ...IDEEN.filter(i => i._pfad !== pfad)];
-      toast(ok ? 'Antwort gespeichert ✦' : 'Kein Netz – Antwort ist auf dem Handy und wird später hochgeladen', ok ? 2600 : 5000); zeige.halten = true; zeige();
+      // Sofort weiter: Antwort steht gleich da, gespeichert wird im Hintergrund (nacheinander, nichts geht verloren)
+      IDEEN = [Object.assign({}, eintrag, { _pfad: pfad }), ...IDEEN.filter(i => i._pfad !== pfad)];
+      zeige.halten = true; zeige();
+      const fr = p.fragen || [], offen = j => !IDEEN.some(i => i.passtZu === p.id && i.frage === j && i.frageText === fr[j]);
+      const naechste = [...fr.keys()].filter(j => j > k && offen(j)).concat([...fr.keys()].filter(j => j < k && offen(j)))[0];
+      if (naechste != null) oeffneFrage(p, naechste, true);
+      schreibeSicher(pfad, JSON.stringify(eintrag, null, 2), 'Atelier-App: Antwort auf Frage ' + (k + 1))
+        .then(ok => { if (!ok) { const e = IDEEN.find(i => i._pfad === pfad); if (e) e._wartet = true; }
+          toast(ok ? (naechste != null ? 'Gespeichert ✦ – weiter mit der nächsten Frage' : 'Gespeichert ✦ – alle Fragen beantwortet') : 'Kein Netz – Antwort ist auf dem Handy und wird später hochgeladen', ok ? 2200 : 5000); })
+        .catch(err => { console.error(err); toast('Antwort ' + (k + 1) + ' konnte nicht gespeichert werden: ' + err.message, 6000); });
     }
     else if (akt === 'stil-bild') {
       const f = await waehleBild(); if (!f) return;
@@ -1005,24 +1079,54 @@ async function ideeSpeichern(knopf) {
   toast(ok ? 'festgehalten ✦' : 'Kein Netz – die Idee ist auf dem Handy und wird später hochgeladen', ok ? 2600 : 5000); zeige.halten = true; zeige();
 }
 
-/* Spracheingabe: Safari-Spracherkennung, sonst Diktier-Taste der Tastatur */
-let erkennung = null;
+/* Eine Frage zum Antworten aufklappen – Sprache startet gleich mit */
+function oeffneFrage(p, k, scrollen) {
+  const box = $('#ab-' + k); if (!box) return;
+  const alt = IDEEN.filter(i => i.passtZu === p.id && i.frage === k && i.frageText === p.fragen[k])[0];
+  box.innerHTML = `<div class="eingabe klein"><textarea id="antw-${k}" rows="3" placeholder="sag's einfach …">${esc(alt ? alt.text : '')}</textarea>
+    <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="antw-${k}">🎙 sprechen</button>
+    <button class="puff sm" data-akt="antwort-speichern" data-k="${k}">speichern →</button></div></div>`;
+  if (scrollen) (box.closest('.frage') || box).scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (window.SpeechRecognition || window.webkitSpeechRecognition) sprechen($(`[data-feld="antw-${k}"]`));
+  else $('#antw-' + k).focus();
+}
+
+/* Spracheingabe: Safari-Spracherkennung, sonst Diktier-Taste der Tastatur.
+   Läuft noch eine alte Erkennung (andere Frage), wird sie abgebrochen und die neue startet trotzdem. */
+let erkennung = null, erkennungFeld = null;
+function stoppeSprechen() {
+  if (erkennung) { const r = erkennung; erkennung = null; erkennungFeld = null; try { r.abort(); } catch (e) {} }
+  $$('[data-akt="sprechen"]').forEach(b => { b.textContent = '🎙 sprechen'; });
+}
 function sprechen(knopf) {
   const feld = knopf.dataset.feld ? $('#' + knopf.dataset.feld) : $('#ideeText');
-  const istIdee = feld && feld.id === 'ideeText';
+  if (!feld) return;
+  const istIdee = feld.id === 'ideeText';
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (erkennung) { erkennung.stop(); return; }
+  if (erkennung && erkennungFeld === feld) { const r = erkennung; erkennung = null; erkennungFeld = null; try { r.stop(); } catch (e) {} knopf.textContent = '🎙 sprechen'; return; }
+  stoppeSprechen();
   if (!SR) { feld.focus(); toast('Tipp auf das Mikro auf deiner Tastatur und sprich'); return; }
-  const r = new SR(); erkennung = r;
+  const r = new SR(); erkennung = r; erkennungFeld = feld;
   r.lang = 'de-DE'; r.interimResults = true; r.continuous = true;
   const basis = feld.value ? feld.value.replace(/\s*$/, ' ') : '';
   r.onresult = ev => {
     let t = ''; for (let k = 0; k < ev.results.length; k++) t += ev.results[k][0].transcript;
     feld.value = basis + t; if (istIdee) ideeEntwurf.text = feld.value;
   };
-  r.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { feld.focus(); toast('Mikro nicht erlaubt – nutz das Mikro auf der Tastatur'); } };
-  r.onend = () => { erkennung = null; knopf.textContent = '🎙 sprechen'; };
-  try { r.start(); knopf.textContent = '■ stopp'; } catch (e) { erkennung = null; feld.focus(); }
+  r.onerror = ev => {
+    if (ev.error === 'aborted') return;
+    feld.focus();
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') toast('Mikro nicht erlaubt – nutz das Mikro auf der Tastatur');
+    else if (ev.error === 'no-speech') toast('Nichts gehört – tipp nochmal auf 🎙');
+    else toast('Sprache hat kurz gehakt – tipp nochmal auf 🎙 oder nimm das Mikro der Tastatur', 4000);
+  };
+  r.onend = () => { if (erkennung === r) { erkennung = null; erkennungFeld = null; } if (knopf.isConnected) knopf.textContent = '🎙 sprechen'; };
+  const starte = n => {
+    if (erkennung !== r) return;
+    try { r.start(); knopf.textContent = '■ stopp'; }
+    catch (e) { if (n > 0) setTimeout(() => starte(n - 1), 400); else { erkennung = null; erkennungFeld = null; feld.focus(); toast('Sprache startet gerade nicht – tipp nochmal auf 🎙'); } }
+  };
+  starte(2);
 }
 
 async function verbinden(knopf) {
