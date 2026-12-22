@@ -315,3 +315,21 @@ button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border
 .runde-neu{font:800 11px 'Bricolage Grotesque',sans-serif;text-transform:uppercase;letter-spacing:.05em;background:var(--acc);color:#000;padding:4px 10px;border-radius:999px}
 .runde-info{font:600 13px 'Bricolage Grotesque',sans-serif;color:var(--leise,#777);margin-top:4px}
 .frage details.original{margin-top:4px}.frage details.original summary{cursor:pointer;list-style:none;font-size:9px}.frage details.original summary::-webkit-details-marker{display:none}.frage details.original div{font-size:10px;line-height:1.5;margin-top:4px;text-transform:none;letter-spacing:0}
+/* v27: „keins gefällt mir“ pro Inspo-Runde */
+.runde-keins{margin-top:14px}
+.inspo-runde.keins .test{opacity:.4}
+/* v27: Shooting-Auswahl – nummeriert, ♥ gefällt / ✕ raus, extra Bilder */
+.shoot-raster{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 16px}
+.sr{position:relative;border-radius:12px;overflow:hidden;background:#eee;outline:3px solid transparent;outline-offset:-3px}
+.sr-bild{position:relative;width:100%;aspect-ratio:3/4;background-size:cover;background-position:center;cursor:zoom-in}
+.sr-nr{position:absolute;top:8px;left:8px;min-width:30px;height:30px;padding:0 8px;border-radius:999px;background:#000;color:#fff;font:800 16px/30px 'Bricolage Grotesque',sans-serif;text-align:center}
+.sr-knoepfe{display:flex}
+.sr-knoepfe button{flex:1;border:0;padding:10px 4px;font:700 13px 'Bricolage Grotesque',sans-serif;background:#f4f2ee;color:#000;cursor:pointer}
+.sr-knoepfe button+button{border-left:1px solid #ddd}
+.sr-knoepfe button.an{background:#000;color:#fff}
+.sr.mag{outline-color:var(--acc)}
+.sr.raus .sr-bild{opacity:.35}
+.sr.raus{outline-color:#000}
+.extra-wahl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.extra-wahl button{width:38px;height:38px;border-radius:50%;border:1.5px solid #000;background:transparent;font:700 15px 'Bricolage Grotesque',sans-serif;cursor:pointer;color:inherit}
+.extra-wahl button.an{background:#000;color:#fff}

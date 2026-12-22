@@ -341,7 +341,7 @@ function collage(bilder, texte = []) {
 /* ---------- Bildschirme ---------- */
 // Neue Inspos = Runden, in denen noch kein Herz ist (noch nicht angeschaut)
 const neueInspos = () => { const a = D.inspos || []; const h = new Set(HERZEN.herzen || []); const r = i => i.runde || `${i.datum}|${i.extra ? 'x' : 'n'}`;
-  const gesehen = new Set(a.filter(i => h.has(i.id)).map(r)); return a.filter(i => !gesehen.has(r(i))).length; };
+  const gesehen = new Set([...a.filter(i => h.has(i.id)).map(r), ...(HERZEN.keins || [])]); return a.filter(i => !gesehen.has(r(i))).length; };
 function start() {
   const p = aktuellesPiece();
   const alle = allePieces();
@@ -531,16 +531,19 @@ function piece(id) {
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
       : `<div id="keineBox" style="margin-top:14px"><button class="puff sm ghost" data-akt="keine-auf" data-id="${esc(p.id)}">keine passt so richtig →</button></div>`) : ''}
     ${(p.bitten || []).map(b => `<div class="leer-hinweis">${esc(b)}</div>`).join('')}`;
-  const shootingHtml = `${(shoot.bilder || []).length ? collage(shoot.bilder) : ''}
-    ${(shoot.bilder || []).length > SLOTS.length ? `<div class="rest-bilder">${shoot.bilder.slice(SLOTS.length).map(b => `<div class="rb">${bild(b, 'position:relative;inset:auto;width:100%;height:100%;cursor:zoom-in', '', `data-lupe="${esc(b)}"`)}</div>`).join('')}</div>` : ''}
+  const shootOffen = AUFTRAEGE.some(a => a.piece === p.id && a.art === 'shooting-neu');
+  const marks = shootMarks[p.id] || (shootMarks[p.id] = {});
+  const shootingHtml = `${(shoot.bilder || []).length ? `<div class="shoot-raster">${shoot.bilder.map((b, k) => { const m = marks[k + 1];
+      return `<div class="sr ${m || ''}"><div class="sr-bild" data-bild="${esc(b)}" data-lupe="${esc(b)}" data-lupetext="Bild ${k + 1}"></div><span class="sr-nr">${k + 1}</span>
+        ${shootOffen ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; }).join('')}</div>` : ''}
     ${(shoot.konzepte || []).map(k => `<div class="karte ${k.haupt ? 'haupt' : ''}"><div class="kt">${k.haupt ? '⭐ ' : ''}${esc(k.titel)}</div><p>${esc(k.text)}</p></div>`).join('')}
     ${(shoot.shotlist || []).length ? `<div class="mono acc" style="margin-top:18px">shotlist</div>${shoot.shotlist.map((s, k) => `<div class="shot"><b>${k + 1}</b><span>${esc(s)}</span></div>`).join('')}` : ''}
     ${shoot.notiz ? `<p class="mono grau" style="margin-top:8px">${esc(shoot.notiz)}</p>` : ''}
     ${!(shoot.konzepte || []).length && !(shoot.shotlist || []).length && !(shoot.bilder || []).length ? `<div class="leer-hinweis">Kommt nach dem Ausarbeiten: Konzept, Shotlist und Bilder.</div>` : ''}
     ${shoot.wartetAuf ? `<div class="leer-hinweis" style="border-style:solid">Du bist dran: ${esc(shoot.wartetAuf)}.</div>` : ''}
-    ${(shoot.bilder || []).length ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'shooting-neu')
-      ? `<div class="mono acc" style="margin-top:14px">✓ dein änderungswunsch ist bei claude – die neuen bilder kommen hierher</div>`
-      : `<div id="shootAendern" style="margin-top:14px"><button class="puff sm ghost" data-akt="shoot-aendern-auf" data-id="${esc(p.id)}">etwas ändern →</button></div>`) : ''}`;
+    ${(shoot.bilder || []).length ? (shootOffen
+      ? `<div class="mono acc" style="margin-top:14px">✓ deine auswahl ist bei claude – die neuen bilder kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
+      : shootFormular(p)) : ''}`;
   const videoHtml = `${v ? `
       ${(v.hooks || []).length > 1 ? `<div class="mono acc" style="margin-top:4px">${hookWahl == null ? 'hooks — tipp deinen an' : 'dein hook'}</div>` : ''}
       ${(v.hooks || []).map((h, k) => `<button class="hookwahl ${hookWahl === k ? 'gew' : ''} ${hookWahl != null && hookWahl !== k ? 'weg' : ''}" data-akt="hook" data-id="${esc(p.id)}" data-k="${k}"><span class="mono">${hookWahl === k ? '✓' : k + 1}</span><span class="hook">„${esc(h)}“</span></button>`).join('')}
@@ -573,7 +576,7 @@ function piece(id) {
   ${block('fragen', 'Fragen', 'Fragen', 'Tipp eine Frage an, die du beantworten willst – in welcher Reihenfolge du magst. Sag einfach frei, was du denkst.', fragenHtml)}
   ${p.ohneVarianten ? '' : block('varianten', p.variantenFinal ? 'Variante' : 'Varianten', 'Varianten', p.variantenFinal ? 'Bild antippen = groß ansehen.' : frOk ? 'Tipp eine oder mehrere an. Bild antippen = groß ansehen.' : '', variantenHtml)}
   ${block('ausarbeiten', 'Ausarbeiten', 'Ausarbeiten', '', (p.ausarbeiten || []).length ? p.ausarbeiten.map(a => `<div class="shot"><b>✦</b><span>${esc(a)}</span></div>`).join('') : `<div class="leer-hinweis">Details, Material und Nähnotizen – schreibt Claude nach deiner Varianten-Wahl.</div>`)}
-  ${block('shooting', 'Shooting', 'Shooting', (shoot.bilder || []).length ? 'Bild antippen = groß ansehen. Passt etwas nicht? Unten sagen, was anders sein soll.' : '', shootingHtml)}
+  ${block('shooting', 'Shooting', 'Shooting', (shoot.bilder || []).length ? 'Bild antippen = groß ansehen. ♥ = gefällt, mehr davon · ✕ = raus, Claude ersetzt es durch ein besseres · ohne Zeichen = bleibt. Unten: extra Bilder und Richtung.' : '', shootingHtml)}
   ${block('video', 'Video', 'Video', 'Wähl deinen Hook, film nach dem Ablauf – danach unten abhaken.', videoHtml)}
 
   <section class="sek"><div class="mono">ideen dazu</div>
@@ -702,9 +705,10 @@ function stil() {
     ${(s.stichworte || []).length ? `<div class="chips">${s.stichworte.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div>` : ''}
   </section>
   ${inspoTage()}
-  ${test ? `<section class="sek"><div class="mono">geschmackstest · ${favs.size} ♥</div>
-    <div class="syne" style="font-size:26px;line-height:.95;margin-top:8px">${esc(test.titel)}</div>
-    <p class="txt">Tipp aufs Herz bei allem, was du geil findest. Aufs Bild tippen = groß ansehen.</p>
+  ${test ? `<section class="sek inspo-runde">
+    <div class="runde-kopf"><span class="runde-datum">${test.datum ? `${String(test.datum).slice(8, 10)}.${String(test.datum).slice(5, 7)}.` : ''} · geschmackstest</span></div>
+    <div class="runde-info">${(test.bilder || []).length} inspos · ${favs.size} ♥${test.aufgeraeumt ? ' · nur noch deine herzen' : ''}</div>
+    <p class="txt">Die ersten Inspos von Claude. Aufs Bild tippen = groß ansehen.</p>
     <div class="test">${(test.bilder || []).map(b => `
       <div class="tb ${favs.has(b.nr) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.nr + ' – ' + b.text)}">
         <span class="n">${b.nr}</span><button class="h" data-akt="fav" data-nr="${b.nr}" aria-label="favorit ${b.nr}">${favs.has(b.nr) ? '♥' : '♡'}</button></div>`).join('')}</div>
@@ -734,6 +738,26 @@ function fragenZiel() {
   return findePiece(decodeURIComponent(location.hash.split('/')[2] || ''));
 }
 
+// Shooting-Auswahl: pro Piece Markierungen (♥/✕) und Anzahl extra Bilder, bis du an Claude schickst
+const shootMarks = {}, shootExtra = {};
+function shootZusammenfassung(id) {
+  const m = shootMarks[id] || {}, z = w => Object.values(m).filter(x => x === w).length, e = shootExtra[id] || 0;
+  return `${z('mag')} ♥ · ${z('raus')} raus${z('raus') ? ' (werden durch bessere ersetzt)' : ''} · ${e} extra`;
+}
+function shootFormular(p) {
+  const bausteine = ['mehr wie meine shootings', 'piece größer im bild', 'näher ran', 'andere pose', 'anderes licht', 'andere location', 'mehr action', 'ruhiger'];
+  const e = shootExtra[p.id] || 0;
+  return `<div class="eingabe klein shoot-form" id="shootAendern"><div class="mono acc">deine auswahl an claude</div>
+    <div class="mono" id="shootZahl" style="margin-top:6px">${esc(shootZusammenfassung(p.id))}</div>
+    <div class="mono grau" style="margin-top:14px">extra shooting-bilder dazu</div>
+    <div class="extra-wahl">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button class="${n === e ? 'an' : ''}" data-akt="shoot-extra" data-id="${esc(p.id)}" data-n="${n}">${n}</button>`).join('')}</div>
+    <div class="mono grau" style="margin-top:14px">in welche richtung? (nur wenn du willst)</div>
+    <div class="chips bausteine">${bausteine.map(b => `<button class="chip" data-akt="baustein" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>
+    <textarea id="shootText" rows="3" placeholder="sag's in deinen worten … z. b. „bild 3 gefällt mir, aber im regen und von unten“"></textarea>
+    <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="shootText">🎙 sprechen</button>
+    <button class="puff sm" data-akt="shoot-aendern-speichern" data-id="${esc(p.id)}">an claude schicken</button></div></div>`;
+}
+
 // Inspos: alle oder nur deine Herzen; „markieren“ = mehrere antippen und als Idee weiterschicken
 let inspoNurHerzen = false, inspoMarkieren = false;
 const inspoMarkiert = new Set();
@@ -760,13 +784,15 @@ function inspoTage() {
   gruppen.sort((a, b) => String(b.liste[b.liste.length - 1].id).localeCompare(String(a.liste[a.liste.length - 1].id))); // neueste oben
   const tagVon = g => String(g.liste[0].datum).slice(0, 10);
   const tagLabel = t => `${t.slice(8, 10)}.${t.slice(5, 7)}.`;
-  return leiste + gruppen.map((g, k) => { const liste = g.liste, t = tagVon(g), h = liste.filter(i => herz.has(i.id)).length;
+  const keins = new Set(HERZEN.keins || []);
+  return leiste + gruppen.map((g, k) => { const liste = g.liste, t = tagVon(g), h = liste.filter(i => herz.has(i.id)).length, nix = !h && keins.has(g.r);
     const amTag = gruppen.filter(x => tagVon(x) === t), nr = amTag.length - amTag.indexOf(g);
-    return `<section class="sek inspo-runde ${h ? '' : 'ungesehen'}" ${k === 0 ? 'id="neu"' : ''}>
-      <div class="runde-kopf"><span class="runde-datum">${tagLabel(t)}${amTag.length > 1 ? ` · runde ${nr}` : ''}</span>${h ? '' : '<span class="runde-neu">neu</span>'}</div>
-      <div class="runde-info">${liste.length} inspos · ${h} ♥${h ? '' : ' · noch nicht angeschaut'}</div>
-      ${k === 0 ? `<p class="txt">Von Claude – crazy, aber tragbar. Herz = mehr davon. Ungelikte verschwinden bei der nächsten Runde (aber nur, wenn du hier mindestens eins gelikt hast).</p>` : ''}
-      <div class="test">${liste.map((b, n) => inspoKachel(b, n, herz)).join('')}</div></section>`; }).join('');
+    return `<section class="sek inspo-runde ${h || nix ? '' : 'ungesehen'} ${nix ? 'keins' : ''}" ${k === 0 ? 'id="neu"' : ''}>
+      <div class="runde-kopf"><span class="runde-datum">${tagLabel(t)}${amTag.length > 1 ? ` · runde ${nr}` : ''}</span>${h || nix ? '' : '<span class="runde-neu">neu</span>'}</div>
+      <div class="runde-info">${liste.length} inspos · ${h} ♥${nix ? ' · keins gefällt dir – verschwindet bei der nächsten Suche' : h ? '' : ' · noch nicht angeschaut'}</div>
+      ${k === 0 ? `<p class="txt">Von Claude – crazy, aber tragbar. Herz = mehr davon. Ungelikte verschwinden bei der nächsten Runde (wenn du hier mindestens eins gelikt hast – oder „keins gefällt mir“ gedrückt hast).</p>` : ''}
+      <div class="test">${liste.map((b, n) => inspoKachel(b, n, herz)).join('')}</div>
+      ${h ? '' : `<div class="runde-keins"><button class="puff sm ${nix ? '' : 'ghost'}" data-akt="inspo-keins" data-r="${esc(g.r)}">${nix ? '↺ doch nicht – zurücknehmen' : '✕ keins gefällt mir'}</button></div>`}</section>`; }).join('');
 }
 
 function setup() {
@@ -780,7 +806,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 26</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 27</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -935,7 +961,7 @@ document.addEventListener('click', async e => {
       e.stopPropagation();
       const id = knopf.dataset.id; const s = new Set(HERZEN.herzen || []);
       s.has(id) ? s.delete(id) : s.add(id);
-      HERZEN = { herzen: [...s].sort(), geaendert: new Date().toISOString() };
+      HERZEN = Object.assign({}, HERZEN, { herzen: [...s].sort(), geaendert: new Date().toISOString() });
       knopf.closest('.tb').classList.toggle('fav', s.has(id)); knopf.textContent = s.has(id) ? '♥' : '♡';
       spaeter('herzen', () => schreibe('stil/inspo-herzen.json', JSON.stringify(HERZEN, null, 2), 'Atelier-App: Inspo-Herzen'));
     }
@@ -988,6 +1014,19 @@ document.addEventListener('click', async e => {
         <button class="puff sm" data-akt="keine-speichern" data-id="${esc(p.id)}">neue varianten anfordern</button></div></div>`;
     }
     else if (akt === 'baustein') { knopf.classList.toggle('an'); }
+    else if (akt === 'shoot-mark') {
+      e.stopPropagation();
+      const m = shootMarks[knopf.dataset.id] || (shootMarks[knopf.dataset.id] = {}); const k = knopf.dataset.k;
+      m[k] = m[k] === knopf.dataset.m ? undefined : knopf.dataset.m;
+      const kachel = knopf.closest('.sr'); kachel.classList.remove('mag', 'raus'); if (m[k]) kachel.classList.add(m[k]);
+      kachel.querySelectorAll('button').forEach(b => b.classList.toggle('an', b.dataset.m === m[k]));
+      const z = $('.seite:not([hidden]) #shootZahl'); if (z) z.textContent = shootZusammenfassung(knopf.dataset.id);
+    }
+    else if (akt === 'shoot-extra') {
+      shootExtra[knopf.dataset.id] = Number(knopf.dataset.n);
+      $$('.seite:not([hidden]) .extra-wahl button').forEach(b => b.classList.toggle('an', b === knopf));
+      const z = $('.seite:not([hidden]) #shootZahl'); if (z) z.textContent = shootZusammenfassung(knopf.dataset.id);
+    }
     else if (akt === 'shoot-aendern-auf') {
       const p = findePiece(knopf.dataset.id); if (!p) return;
       const bausteine = ['anderes licht', 'andere location', 'mehr action', 'ruhiger', 'piece größer im bild', 'näher ran', 'andere pose', 'mehr wie meine shootings'];
@@ -1002,11 +1041,16 @@ document.addEventListener('click', async e => {
       const p = findePiece(knopf.dataset.id); if (!p) return;
       const bs = $$('.seite:not([hidden]) #shootAendern .chip.an').map(b => b.dataset.b);
       const t = ($('#shootText').value || '').trim();
-      if (!bs.length && !t) { toast('Tipp einen Baustein an oder sag kurz, was anders sein soll'); return; }
+      const m = shootMarks[p.id] || {}, bilder = (p.shooting || {}).bilder || [];
+      const liste = w => Object.keys(m).filter(k => m[k] === w).map(Number).sort((x, y) => x - y);
+      const mag = liste('mag'), raus = liste('raus'), extra = shootExtra[p.id] || 0;
+      if (!bs.length && !t && !raus.length && !extra && !mag.length) { toast('Markier ein Bild, wähl extra Bilder oder sag kurz, was anders sein soll'); return; }
       const id = neueId();
-      const a = { id, art: 'shooting-neu', piece: p.id, bausteine: bs, text: `Shooting-Bilder für ${p.name} ändern: ${[bs.join(', '), t].filter(Boolean).join(' – ')}`, wunsch: t, datum: new Date().toISOString() };
+      const teile = [raus.length ? `raus: Bild ${raus.join(', ')}` : '', mag.length ? `gefällt: Bild ${mag.join(', ')}` : '', extra ? `${extra} extra` : '', bs.join(', '), t].filter(Boolean);
+      const a = { id, art: 'shooting-neu', piece: p.id, raus, gefaellt: mag, extra, bilderStand: bilder, bausteine: bs, text: `Shooting-Bilder für ${p.name}: ${teile.join(' – ')}`, wunsch: t, datum: new Date().toISOString() };
       knopf.disabled = true; knopf.textContent = 'speichert …';
       await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: Änderungswunsch Shooting');
+      delete shootMarks[p.id]; delete shootExtra[p.id];
       AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Gespeichert – Claude macht es beim nächsten „mach alle deine Aufgaben“ ✦'); zeige.halten = true; zeige();
     }
     else if (akt === 'keine-speichern') {
@@ -1030,6 +1074,14 @@ document.addEventListener('click', async e => {
       knopf.disabled = true; knopf.textContent = 'speichert …';
       await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: Auftrag ' + art);
       AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Okay ist gespeichert ✦'); zeige.halten = true; zeige();
+    }
+    else if (akt === 'inspo-keins') {
+      const r = knopf.dataset.r; const s = new Set(HERZEN.keins || []);
+      s.has(r) ? s.delete(r) : s.add(r);
+      HERZEN = Object.assign({}, HERZEN, { keins: [...s].sort(), geaendert: new Date().toISOString() });
+      toast(s.has(r) ? 'Okay – keins davon. Claude nimmt die Runde bei der nächsten Suche raus ✦' : 'Zurückgenommen');
+      zeige.halten = true; zeige();
+      spaeter('herzen', () => schreibe('stil/inspo-herzen.json', JSON.stringify(HERZEN, null, 2), 'Atelier-App: Inspo-Herzen'));
     }
     else if (akt === 'inspo-herzen') { inspoNurHerzen = !inspoNurHerzen; zeige.halten = true; zeige(); $('#inspos') && $('#inspos').scrollIntoView({ block: 'start' }); }
     else if (akt === 'inspo-markieren') { inspoMarkieren = !inspoMarkieren; inspoMarkiert.clear(); zeige.halten = true; zeige(); $('#inspos') && $('#inspos').scrollIntoView({ block: 'start' }); }
