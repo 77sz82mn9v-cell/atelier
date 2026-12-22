@@ -364,18 +364,24 @@ function start() {
   <div class="band syne"><span>${bandText}</span></div>
   ${(() => { const weg = NEU_WEG(), grenze = new Date(Date.now() - 7 * 864e5).toISOString();
     const neu = (D.neu || []).filter(x => String(x.datum) > grenze && !weg.includes(neuSchluessel(x))).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
-    return neu.length ? `<div class="neu-box"><div class="mono acc">neu für dich</div><div class="mono grau" style="margin:2px 0 4px">○ antippen = gesehen, dann ist es weg</div>${neu.slice(0, 8).map(x => `<div class="neu-z"><button class="neu-ok" data-akt="neu-weg" data-s="${esc(neuSchluessel(x))}" aria-label="gesehen">○</button><a href="${x.piece ? '#/piece/' + esc(x.piece) : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a></div>`).join('')}</div>` : ''; })()}
+    return neu.length ? `<div class="neu-box lesbar"><div class="mono acc">neu für dich</div><div class="unter">○ antippen = gesehen, dann ist es weg</div>${neu.slice(0, 8).map(x => `<div class="neu-z"><button class="neu-ok" data-akt="neu-weg" data-s="${esc(neuSchluessel(x))}" aria-label="gesehen">○</button><a href="${x.piece ? '#/piece/' + esc(x.piece) : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a></div>`).join('')}</div>` : ''; })()}
   ${neueInspos() ? `<a class="naechster neu-inspo" href="#/stil"><div class="mono acc">heute neu</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos()} Inspos warten auf dein ♥ →</div></a>` : ''}
-  ${(() => { const offen = alle.map(x => ({ x, j: deinSchritt(x) })).filter(o => o.j);
-    return offen.length ? `<div class="fahrplan" style="margin-top:26px"><div class="mono acc">als nächstes · du bist dran</div>
-      <div class="mono grau" style="margin:4px 0 6px">jedes offene piece · dein nächster schritt</div>
-      ${offen.map(o => `<a class="todo" href="#/piece/${esc(o.x.id)}"><b class="dot" style="background:${esc(o.x.farbe)}"></b><span><span class="mono">${esc(o.x.name)} ${esc(o.x.zusatz || '')}</span><span class="ser">${esc(o.j.t)}</span></span><i>→</i></a>`).join('')}</div>` : ''; })()}
-  <div class="mono grau" style="margin-top:26px">alle pieces · nächster schritt</div>
-  <div class="liste-pieces">${alle.map(x => `
-    <a class="pz" href="#/piece/${esc(x.id)}"><div class="th" data-bild="${esc(x.titelbild || '')}" style="outline:2px solid ${esc(x.farbe)};outline-offset:2px"></div>
-    <div><div class="nm">${esc(x.name)} ${esc(x.zusatz || '')}</div><div class="nx"><span style="color:${esc(x.farbe)}">${esc(statusVon(x))}</span> · ${esc(roheIdee(x) ? (x.naechsterSchritt || '') : (() => { const j = fahrplan(x).jetzt; return j ? (j.wer === 'du' ? 'du: ' : 'claude: ') + j.t : 'abgeschlossen ✓'; })())}</div></div></a>`).join('')}
-  </div>
-  ${claudeBox(claudeListe(), '', true)}
+  ${(() => { // Übersicht: jedes offene Piece mit seinem nächsten Schritt – und wer dran ist
+    const zeilen = alle.filter(x => !abgeschlossen(x)).map(x => {
+      if (roheIdee(x)) return { x, du: false, t: 'Aus deiner Idee ein ganzes Piece bauen', info: 'idee' };
+      const { schritte, jetzt } = fahrplan(x), d = deinSchritt(x);
+      const info = `schritt ${schritte.indexOf(jetzt) + 1} von ${schritte.length} · ${statusVon(x).toLowerCase()}`;
+      return d ? { x, du: true, t: d.t, info } : { x, du: false, t: jetzt.t + (jetzt.wartet ? ' (beauftragt)' : ''), info };
+    }).sort((a, b) => b.du - a.du);
+    const fertig = alle.filter(abgeschlossen);
+    return `<div class="fahrplan lesbar" style="margin-top:26px"><div class="mono acc">deine pieces · wo du stehst</div>
+      <div class="unter">Jedes offene Piece mit dem nächsten Schritt. Antippen = zum Piece.</div>
+      ${zeilen.map(o => `<a class="ueb" href="#/piece/${esc(o.x.id)}"><div class="th" data-bild="${esc(o.x.titelbild || '')}" style="outline:2px solid ${esc(o.x.farbe)};outline-offset:2px"></div>
+        <div class="ueb-t"><div class="ueb-n">${esc(o.x.name)} ${esc(o.x.zusatz || '')}</div><div class="ueb-s">${esc(o.t)}</div>
+        <div class="ueb-m"><span class="wer ${o.du ? 'du' : 'claude'}">${o.du ? 'deine aufgabe' : 'claude'}</span><span>${esc(o.info)}</span></div></div><i>→</i></a>`).join('') || '<div class="unter">Alles abgeschlossen ✦</div>'}
+      ${fertig.length ? `<div class="unter" style="margin-top:10px">abgeschlossen: ${fertig.map(x => `<a href="#/piece/${esc(x.id)}">${esc(x.name)}</a>`).join(', ')}</div>` : ''}
+    </div>`; })()}
+  ${claudeBox(claudeListe().filter(x => !x.p), 'claude · sonst noch offen')}
   <div class="mono grau" style="margin-top:30px;line-height:1.6">${Q.online ? '' : 'offline – du siehst den letzten stand<br>'}arbeitstitel „atelier“ – name wird noch verfeinert</div>`;
 }
 
@@ -433,7 +439,7 @@ function deinSchritt(p) {
   if (j.ok_noetig && !j.wartet) return Object.assign({}, j, { t: 'Okay geben: ' + j.t });
   return null;
 }
-// Was Claude als Nächstes macht (um 15 Uhr – oder sofort per Knopf). Inspos nicht.
+// Was Claude als Nächstes macht (wenn die Person sagt: „mach alle deine Aufgaben“). Inspos nicht.
 function claudeListe(nurPiece) {
   const L = [];
   const pz = id => findePiece(id);
@@ -458,8 +464,8 @@ function claudeListe(nurPiece) {
 function claudeBox(L, titel, mitKnopf) {
   if (!L.length) return '';
   const jetzt = AUFTRAEGE.find(a => a.art === 'jetzt');
-  return `<div class="fahrplan claude-box" style="margin-top:26px"><div class="mono acc">${titel || 'claude macht als nächstes'}</div>
-    <div class="mono grau" style="margin:4px 0 6px">claude macht das jeden tag um 15 uhr · eilt es? sag's claude direkt</div>
+  return `<div class="fahrplan claude-box lesbar" style="margin-top:26px"><div class="mono acc">${titel || 'claude macht als nächstes'}</div>
+    <div class="unter">Claude macht das, sobald du sagst: „mach alle deine Aufgaben“.</div>
     ${L.map(x => `${x.p ? `<a class="todo" href="#/piece/${esc(x.p.id)}">` : '<div class="todo">'}<b class="dot" style="background:${esc(x.p ? x.p.farbe : 'var(--acc)')}"></b><span>${x.p ? `<span class="mono">${esc(x.p.name)} ${esc(x.p.zusatz || '')}</span>` : ''}<span class="ser">${esc(x.t)}</span></span>${x.p ? '<i>→</i></a>' : '</div>'}`).join('')}</div>`;
 }
 function fahrplanHtml(p) {
@@ -467,7 +473,7 @@ function fahrplanHtml(p) {
   return `<div class="fahrplan">
     <div class="mono acc">fahrplan</div>
     ${jetzt ? `<div class="jetzt"><span class="wer ${jetzt.wer}">${jetzt.wer === 'du' ? 'du bist dran' : 'claude ist dran'}</span><div class="ser">${esc(jetzt.t)}</div>
-      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude macht es um 15 Uhr. Eilt es? Sag's Claude direkt.</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">mit Unlimited – kostet keine Credits</div>`) : ''}
+      ${jetzt.ok_noetig ? (jetzt.wartet ? `<div class="mono grau" style="margin-top:6px">✓ beauftragt – Claude macht es, sobald du sagst: „mach alle deine Aufgaben“.</div>` : `<button class="puff sm" style="margin-top:10px" data-akt="gen-piece" data-id="${esc(p.id)}" data-art="${jetzt.ok_noetig}">jetzt generieren</button><div class="mono grau" style="margin-top:6px">mit Unlimited – kostet keine Credits</div>`) : ''}
       ${jetzt.wo ? `<a class="puff sm ghost" style="margin-top:10px" href="javascript:void 0" data-akt="springe" data-ziel="${jetzt.wo}">dahin ↓</a>` : ''}</div>`
       : `<div class="jetzt"><span class="wer du">fertig</span><div class="ser">Abgeschlossen ✦</div></div>`}
     <details class="alle-schritte"><summary class="mono">alle schritte · ${schritte.filter(s => s.ok).length} von ${schritte.length} erledigt ▾</summary>
@@ -757,7 +763,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 23</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 24</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
