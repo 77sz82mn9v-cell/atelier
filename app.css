@@ -307,3 +307,11 @@ button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border
 .ueb-m .wer{display:inline-block;font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:10px;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--acc);color:#000}
 .ueb-m .wer.claude{background:#0d0d0d;color:#F2EFE8}
 .ueb i{font-style:normal;font-family:Syne,sans-serif;font-weight:800}
+/* Inspo-Runden: Datum groß drüber, neueste oben, klarer Abstand */
+.inspo-runde{margin-top:44px;padding-top:18px;border-top:2px dashed var(--linie,#ccc)}
+.inspo-runde:first-of-type{border-top:0}
+.runde-kopf{display:flex;align-items:center;gap:10px}
+.runde-datum{font:800 30px/1 Syne,sans-serif;text-transform:uppercase;letter-spacing:-.02em}
+.runde-neu{font:800 11px 'Bricolage Grotesque',sans-serif;text-transform:uppercase;letter-spacing:.05em;background:var(--acc);color:#000;padding:4px 10px;border-radius:999px}
+.runde-info{font:600 13px 'Bricolage Grotesque',sans-serif;color:var(--leise,#777);margin-top:4px}
+.frage details.original{margin-top:4px}.frage details.original summary{cursor:pointer;list-style:none;font-size:9px}.frage details.original summary::-webkit-details-marker{display:none}.frage details.original div{font-size:10px;line-height:1.5;margin-top:4px;text-transform:none;letter-spacing:0}
