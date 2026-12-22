@@ -158,7 +158,7 @@ window.addEventListener('online', nachreichen);
 let D = { pieces: [], kollektionen: [], stil: {} };
 let IDEEN = [], STILBILDER = [], GESCHMACK = { favoriten: [] }, AUFTRAEGE = [];
 // Deine Auswahl in der App (Hook, Variante) und Herzen bei den täglichen Inspos
-let AUSWAHL = { hooks: {}, varianten: {}, namen: {}, gefilmt: {} }, HERZEN = { herzen: [] };
+let AUSWAHL = { hooks: {}, varianten: {}, namen: {}, gefilmt: {}, shootingOk: {} }, HERZEN = { herzen: [] };
 let geladenUm = 0;
 
 async function ladeAlles() {
@@ -174,7 +174,7 @@ async function ladeAlles() {
   // Aufträge, die Claude erledigt hat, stehen in atelier.json unter "erledigt"
   AUFTRAEGE = (await lies(/^auftraege\/[^/]+\.json$/)).filter(a => !(D.erledigt || []).includes(a.id));
   GESCHMACK = (await jsonVon('stil/geschmackstest.json')) || { favoriten: [] };
-  AUSWAHL = Object.assign({ hooks: {}, varianten: {}, namen: {}, gefilmt: {} }, await jsonVon('stil/auswahl.json'));
+  AUSWAHL = Object.assign({ hooks: {}, varianten: {}, namen: {}, gefilmt: {}, shootingOk: {} }, await jsonVon('stil/auswahl.json'));
   AUSWAHL.namen = AUSWAHL.namen || {}; AUSWAHL.gefilmt = AUSWAHL.gefilmt || {};
   // Ideen, die noch auf Netz warten, trotzdem zeigen
   for (const x of WARTE()) if (!x.blob && /^ideen\//.test(x.pfad) && !IDEEN.some(i => i._pfad === x.pfad)) { try { IDEEN.unshift(Object.assign(JSON.parse(x.inhalt), { _pfad: x.pfad, _wartet: true })); } catch (e) {} }
@@ -418,6 +418,7 @@ function fahrplan(p) {
     { st: 'Ausarbeiten', wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: !!p.ausgearbeitet },
     shoot.wartetAuf ? { st: 'Shooting', wer: 'du', t: shoot.wartetAuf, ok: false } : null,
     { st: 'Shooting', wer: 'claude', t: auftrag('shooting-neu') ? 'Shooting-Bilder nach deinem Wunsch neu generieren' : 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0 && !auftrag('shooting-neu') },
+    { st: 'Shooting', wer: 'du', t: 'Shooting-Bilder ansehen: „passt so“ – oder ♥/✕ und ändern', ok: !!(AUSWAHL.shootingOk || {})[p.id] && !auftrag('shooting-neu'), wo: '#shooting' },
     { st: 'Video', wer: 'claude', t: auftrag('hooks-neu') ? 'Neue Hooks schreiben (keiner hat gepasst)' : 'Video-Ablauf und Hooks schreiben', ok: hooks.length > 0 && (video.ablauf || []).length > 0 && !auftrag('hooks-neu') },
     { st: 'Video', wer: 'du', t: 'Hook wählen', ok: hook != null || hooks.length === 1, wo: '#video' },
     { st: 'Video', wer: 'du', t: 'Video filmen und abhaken (dann ist das Piece abgeschlossen)', ok: abgeschlossen(p), wo: '#video' },
@@ -531,11 +532,11 @@ function piece(id) {
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
       : `<div id="keineBox" style="margin-top:14px"><button class="puff sm ghost" data-akt="keine-auf" data-id="${esc(p.id)}">keine passt so richtig →</button></div>`) : ''}
     ${(p.bitten || []).map(b => `<div class="leer-hinweis">${esc(b)}</div>`).join('')}`;
-  const shootOffen = AUFTRAEGE.some(a => a.piece === p.id && a.art === 'shooting-neu');
+  const shootOffen = AUFTRAEGE.some(a => a.piece === p.id && a.art === 'shooting-neu'), shootOk = !shootOffen && !!(AUSWAHL.shootingOk || {})[p.id];
   const marks = shootMarks[p.id] || (shootMarks[p.id] = {});
   const shootingHtml = `${(shoot.bilder || []).length ? `<div class="shoot-raster">${shoot.bilder.map((b, k) => { const m = marks[k + 1];
       return `<div class="sr ${m || ''}"><div class="sr-bild" data-bild="${esc(b)}" data-lupe="${esc(b)}" data-lupetext="Bild ${k + 1}"></div><span class="sr-nr">${k + 1}</span>
-        ${shootOffen ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; }).join('')}</div>` : ''}
+        ${shootOffen || shootOk ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; }).join('')}</div>` : ''}
     ${(shoot.konzepte || []).map(k => `<div class="karte ${k.haupt ? 'haupt' : ''}"><div class="kt">${k.haupt ? '⭐ ' : ''}${esc(k.titel)}</div><p>${esc(k.text)}</p></div>`).join('')}
     ${(shoot.shotlist || []).length ? `<div class="mono acc" style="margin-top:18px">shotlist</div>${shoot.shotlist.map((s, k) => `<div class="shot"><b>${k + 1}</b><span>${esc(s)}</span></div>`).join('')}` : ''}
     ${shoot.notiz ? `<p class="mono grau" style="margin-top:8px">${esc(shoot.notiz)}</p>` : ''}
@@ -543,6 +544,7 @@ function piece(id) {
     ${shoot.wartetAuf ? `<div class="leer-hinweis" style="border-style:solid">Du bist dran: ${esc(shoot.wartetAuf)}.</div>` : ''}
     ${(shoot.bilder || []).length ? (shootOffen
       ? `<div class="mono acc" style="margin-top:14px">✓ deine auswahl ist bei claude – die neuen bilder kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
+      : shootOk ? `<div class="gewaehlt-ok" style="margin-top:14px"><b>✓</b><span>Shooting steht – du hast die Bilder bestätigt.<br><button class="puff sm ghost" style="margin-top:8px" data-akt="shoot-wieder-auf" data-id="${esc(p.id)}">doch noch was ändern</button></span></div>`
       : shootFormular(p)) : ''}`;
   const videoHtml = `${v ? `
       ${(v.hooks || []).length > 1 ? `<div class="mono acc" style="margin-top:4px">${hookWahl == null ? 'hooks — tipp deinen an' : 'dein hook'}</div>` : ''}
@@ -747,10 +749,14 @@ function shootZusammenfassung(id) {
   const m = shootMarks[id] || {}, z = w => Object.values(m).filter(x => x === w).length, e = shootExtra[id] || 0;
   return `${z('mag')} ♥ · ${z('raus')} raus${z('raus') ? ' (werden durch bessere ersetzt)' : ''} · ${e} extra`;
 }
+const shootLeer = id => { const m = shootMarks[id] || {}, f = $('.seite:not([hidden]) #shootAendern');
+  return !Object.values(m).includes('raus') && !(shootExtra[id] || 0) && !(f && (f.querySelector('.chip.an') || ($('#shootText') || {}).value?.trim())); };
+function shootKnopf(id) { const k = $('.seite:not([hidden]) [data-akt="shoot-aendern-speichern"]'); if (k) k.textContent = shootLeer(id) ? '✓ passt so – fertig' : 'an claude schicken'; }
+document.addEventListener('input', e => { if (e.target.id === 'shootText') { const f = e.target.closest('#shootAendern'); if (f) shootKnopf(f.dataset.id); } });
 function shootFormular(p) {
   const bausteine = ['mehr wie meine shootings', 'piece größer im bild', 'näher ran', 'andere pose', 'anderes licht', 'andere location', 'mehr action', 'ruhiger'];
   const e = shootExtra[p.id] || 0;
-  return `<div class="eingabe klein shoot-form" id="shootAendern"><div class="mono acc">deine auswahl an claude</div>
+  return `<div class="eingabe klein shoot-form" id="shootAendern" data-id="${esc(p.id)}"><div class="mono acc">gefallen dir die bilder? passt alles: einfach „passt so“. sonst ✕ markieren, extra bilder wählen oder sagen, was anders sein soll.</div>
     <div class="mono" id="shootZahl" style="margin-top:6px">${esc(shootZusammenfassung(p.id))}</div>
     <div class="mono grau" style="margin-top:14px">extra shooting-bilder dazu</div>
     <div class="extra-wahl">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button class="${n === e ? 'an' : ''}" data-akt="shoot-extra" data-id="${esc(p.id)}" data-n="${n}">${n}</button>`).join('')}</div>
@@ -758,7 +764,7 @@ function shootFormular(p) {
     <div class="chips bausteine">${bausteine.map(b => `<button class="chip" data-akt="baustein" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>
     <textarea id="shootText" rows="3" placeholder="sag's in deinen worten … z. b. „bild 3 gefällt mir, aber im regen und von unten“"></textarea>
     <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="shootText">🎙 sprechen</button>
-    <button class="puff sm" data-akt="shoot-aendern-speichern" data-id="${esc(p.id)}">an claude schicken</button></div></div>`;
+    <button class="puff sm" data-akt="shoot-aendern-speichern" data-id="${esc(p.id)}">${shootLeer(p.id) ? '✓ passt so – fertig' : 'an claude schicken'}</button></div></div>`;
 }
 
 // Inspos: alle oder nur deine Herzen; „markieren“ = mehrere antippen und als Idee weiterschicken
@@ -809,7 +815,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 28</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 29</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -1016,7 +1022,12 @@ document.addEventListener('click', async e => {
         <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="keineText">🎙 sprechen</button>
         <button class="puff sm" data-akt="keine-speichern" data-id="${esc(p.id)}">neue varianten anfordern</button></div></div>`;
     }
-    else if (akt === 'baustein') { knopf.classList.toggle('an'); }
+    else if (akt === 'baustein') { knopf.classList.toggle('an'); const f = knopf.closest('#shootAendern'); if (f) shootKnopf(f.dataset.id); }
+    else if (akt === 'shoot-wieder-auf') {
+      delete AUSWAHL.shootingOk[knopf.dataset.id];
+      spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl'));
+      zeige.halten = true; zeige();
+    }
     else if (akt === 'shoot-mark') {
       e.stopPropagation();
       const m = shootMarks[knopf.dataset.id] || (shootMarks[knopf.dataset.id] = {}); const k = knopf.dataset.k;
@@ -1024,11 +1035,13 @@ document.addEventListener('click', async e => {
       const kachel = knopf.closest('.sr'); kachel.classList.remove('mag', 'raus'); if (m[k]) kachel.classList.add(m[k]);
       kachel.querySelectorAll('button').forEach(b => b.classList.toggle('an', b.dataset.m === m[k]));
       const z = $('.seite:not([hidden]) #shootZahl'); if (z) z.textContent = shootZusammenfassung(knopf.dataset.id);
+      shootKnopf(knopf.dataset.id);
     }
     else if (akt === 'shoot-extra') {
       shootExtra[knopf.dataset.id] = Number(knopf.dataset.n);
       $$('.seite:not([hidden]) .extra-wahl button').forEach(b => b.classList.toggle('an', b === knopf));
       const z = $('.seite:not([hidden]) #shootZahl'); if (z) z.textContent = shootZusammenfassung(knopf.dataset.id);
+      shootKnopf(knopf.dataset.id);
     }
     else if (akt === 'shoot-aendern-auf') {
       const p = findePiece(knopf.dataset.id); if (!p) return;
@@ -1047,7 +1060,13 @@ document.addEventListener('click', async e => {
       const m = shootMarks[p.id] || {}, bilder = (p.shooting || {}).bilder || [];
       const liste = w => Object.keys(m).filter(k => m[k] === w).map(Number).sort((x, y) => x - y);
       const mag = liste('mag'), raus = liste('raus'), extra = shootExtra[p.id] || 0;
-      if (!bs.length && !t && !raus.length && !extra && !mag.length) { toast('Markier ein Bild, wähl extra Bilder oder sag kurz, was anders sein soll'); return; }
+      if (!bs.length && !t && !raus.length && !extra) {
+        AUSWAHL.shootingOk = Object.assign({}, AUSWAHL.shootingOk, { [p.id]: new Date().toISOString() });
+        delete shootMarks[p.id]; delete shootExtra[p.id];
+        spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Shooting bestätigt'));
+        toast('Shooting steht ✓ – weiter geht’s mit dem Video'); zeige.halten = true; zeige(); return;
+      }
+      if ((AUSWAHL.shootingOk || {})[p.id]) { delete AUSWAHL.shootingOk[p.id]; spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl')); }
       const id = neueId();
       const teile = [raus.length ? `raus: Bild ${raus.join(', ')}` : '', mag.length ? `gefällt: Bild ${mag.join(', ')}` : '', extra ? `${extra} extra` : '', bs.join(', '), t].filter(Boolean);
       const a = { id, art: 'shooting-neu', piece: p.id, raus, gefaellt: mag, extra, bilderStand: bilder, bausteine: bs, text: `Shooting-Bilder für ${p.name}: ${teile.join(' – ')}`, wunsch: t, datum: new Date().toISOString() };
