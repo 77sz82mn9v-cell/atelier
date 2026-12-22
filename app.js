@@ -418,7 +418,7 @@ function fahrplan(p) {
     { st: 'Ausarbeiten', wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: !!p.ausgearbeitet },
     shoot.wartetAuf ? { st: 'Shooting', wer: 'du', t: shoot.wartetAuf, ok: false } : null,
     { st: 'Shooting', wer: 'claude', t: auftrag('shooting-neu') ? 'Shooting-Bilder nach deinem Wunsch neu generieren' : 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0 && !auftrag('shooting-neu') },
-    { st: 'Video', wer: 'claude', t: 'Video-Ablauf und Hooks schreiben', ok: hooks.length > 0 && (video.ablauf || []).length > 0 },
+    { st: 'Video', wer: 'claude', t: auftrag('hooks-neu') ? 'Neue Hooks schreiben (keiner hat gepasst)' : 'Video-Ablauf und Hooks schreiben', ok: hooks.length > 0 && (video.ablauf || []).length > 0 && !auftrag('hooks-neu') },
     { st: 'Video', wer: 'du', t: 'Hook wählen', ok: hook != null || hooks.length === 1, wo: '#video' },
     { st: 'Video', wer: 'du', t: 'Video filmen und abhaken (dann ist das Piece abgeschlossen)', ok: abgeschlossen(p), wo: '#video' },
   ].filter(Boolean);
@@ -449,7 +449,7 @@ function claudeListe(nurPiece) {
   const L = [];
   const pz = id => findePiece(id);
   AUFTRAEGE.filter(a => a.art !== 'jetzt').forEach(a => L.push({ p: a.piece ? pz(a.piece) : null, t: a.art === 'varianten-neu' ? 'Neue Varianten nach deiner Richtung generieren'
-    : a.art === 'varianten' ? 'Varianten-Bilder generieren' : a.art === 'shooting' ? 'Shooting-Bilder generieren' : a.art === 'shooting-neu' ? 'Shooting-Bilder nach deinem Wunsch neu generieren' : (a.text || 'Bilder generieren') }));
+    : a.art === 'varianten' ? 'Varianten-Bilder generieren' : a.art === 'shooting' ? 'Shooting-Bilder generieren' : a.art === 'shooting-neu' ? 'Shooting-Bilder nach deinem Wunsch neu generieren' : a.art === 'hooks-neu' ? 'Neue Hooks schreiben (keiner hat gepasst)' : (a.text || 'Bilder generieren') }));
   D.pieces.filter(p => !abgeschlossen(p)).forEach(p => {
     const n = IDEEN.filter(i => gehoertZu(i, p) && !(p.eingearbeitet || []).includes(i.id)).length;
     if (n) L.push({ p, t: n === 1 ? 'Deine neue Antwort / Notiz einarbeiten' : `Deine ${n} neuen Antworten / Notizen einarbeiten` });
@@ -547,6 +547,9 @@ function piece(id) {
   const videoHtml = `${v ? `
       ${(v.hooks || []).length > 1 ? `<div class="mono acc" style="margin-top:4px">${hookWahl == null ? 'hooks — tipp deinen an' : 'dein hook'}</div>` : ''}
       ${(v.hooks || []).map((h, k) => `<button class="hookwahl ${hookWahl === k ? 'gew' : ''} ${hookWahl != null && hookWahl !== k ? 'weg' : ''}" data-akt="hook" data-id="${esc(p.id)}" data-k="${k}"><span class="mono">${hookWahl === k ? '✓' : k + 1}</span><span class="hook">„${esc(h)}“</span></button>`).join('')}
+      ${(v.hooks || []).length ? (AUFTRAEGE.some(a => a.piece === p.id && a.art === 'hooks-neu')
+        ? `<div class="mono acc" style="margin-top:10px">✓ claude schreibt neue hooks – sie kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
+        : `<div id="hookBox" style="margin-top:10px"><button class="puff sm ghost" data-akt="hooks-keiner-auf" data-id="${esc(p.id)}">keiner gefällt mir →</button></div>`) : ''}
       ${v.laenge || v.hinweis ? `<p class="txt grau">${esc([v.laenge, v.hinweis].filter(Boolean).join(' · '))}</p>` : ''}
       <div class="zeitlinie">${(v.ablauf || []).map(a => `<div class="zt"><div class="z">${esc(a.zeit)}</div><div class="t">${esc(a.titel)}</div>${a.text ? `<p>${esc(a.text)}</p>` : ''}${(a.punkte || []).length ? `<ul class="punkte">${a.punkte.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${a.imBild ? `<div class="imbild">▣ im bild: ${esc(a.imBild)}</div>` : ''}</div>`).join('')}</div>
       ${v.warum ? `<div class="karte"><div class="kt">warum so</div><p>${esc(v.warum)}</p></div>` : ''}
@@ -806,7 +809,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 27</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 28</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -1053,10 +1056,31 @@ document.addEventListener('click', async e => {
       delete shootMarks[p.id]; delete shootExtra[p.id];
       AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Gespeichert – Claude macht es beim nächsten „mach alle deine Aufgaben“ ✦'); zeige.halten = true; zeige();
     }
+    else if (akt === 'hooks-keiner-auf') {
+      const p = findePiece(knopf.dataset.id); if (!p) return;
+      const bausteine = ['kürzer', 'provokanter', 'als frage', 'persönlicher', 'geheimnisvoller', 'witziger', 'mehr über die idee', 'mehr über mich'];
+      $('.seite:not([hidden]) #hookBox').innerHTML = `<div class="eingabe klein"><div class="mono acc">neue hooks – in welche richtung? (geht auch ohne)</div>
+        <div class="chips bausteine">${bausteine.map(b => `<button class="chip" data-akt="baustein" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>
+        <textarea id="hookText" rows="2" placeholder="sag's in deinen worten … z. b. „eher wie hook 2, aber härter“"></textarea>
+        <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="hookText">🎙 sprechen</button>
+        <button class="puff sm" data-akt="hooks-keiner-speichern" data-id="${esc(p.id)}">neue hooks anfordern</button></div></div>`;
+    }
+    else if (akt === 'hooks-keiner-speichern') {
+      stoppeSprechen();
+      const p = findePiece(knopf.dataset.id); if (!p) return;
+      const bs = $$('.seite:not([hidden]) #hookBox .chip.an').map(b => b.dataset.b);
+      const t = ($('#hookText').value || '').trim();
+      const id = neueId();
+      const a = { id, art: 'hooks-neu', piece: p.id, bausteine: bs, wunsch: t, hooksStand: (p.video || {}).hooks || [], text: `Neue Hooks für ${p.name}${bs.length || t ? ': ' + [bs.join(', '), t].filter(Boolean).join(' – ') : ''}`, datum: new Date().toISOString() };
+      knopf.disabled = true; knopf.textContent = 'speichert …';
+      await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: neue Hooks');
+      if (AUSWAHL.hooks[p.id] != null) { delete AUSWAHL.hooks[p.id]; spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl')); }
+      AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Gespeichert – Claude schreibt neue Hooks ✦'); zeige.halten = true; zeige();
+    }
     else if (akt === 'keine-speichern') {
       stoppeSprechen();
       const p = findePiece(knopf.dataset.id); if (!p) return;
-      const bs = $$('.seite:not([hidden]) .bausteine .chip.an').map(b => b.dataset.b);
+      const bs = $$('.seite:not([hidden]) #keineBox .chip.an').map(b => b.dataset.b);
       const t = ($('#keineText').value || '').trim();
       if (!bs.length && !t) { toast('Tipp einen Baustein an oder sag kurz, wohin es gehen soll'); return; }
       const id = neueId();
