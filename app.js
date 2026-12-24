@@ -463,6 +463,8 @@ function claudeListe(nurPiece) {
   });
   const ichNeu = IDEEN.filter(i => zuVon(i) === 'ich' && !((D.ich || {}).eingearbeitet || []).includes(i.id)).length;
   if (ichNeu) L.push({ p: null, t: `${ichNeu} neue Antworten zu dir unter „Ich“ eintragen` });
+  const appNeu = IDEEN.filter(i => i.passtZu === 'app' && !(D.appWuensche || {})[i.id]).length;
+  if (appNeu) L.push({ p: null, t: appNeu === 1 ? 'Deinen Wunsch für die App einbauen' : `Deine ${appNeu} Wünsche für die App einbauen` });
   const lose = IDEEN.filter(i => !i.zumPiece && !zuVon(i) && i.frage == null).length;
   if (lose) L.push({ p: null, t: `${lose} lose ${lose === 1 ? 'Idee' : 'Ideen'} dem passenden Piece zuordnen` });
   return nurPiece ? L.filter(x => x.p && x.p.id === nurPiece) : L;
@@ -638,21 +640,32 @@ function ideen() {
   <div class="top"><span class="mono">kein druck</span><span class="mono">${warten ? `${warten} wartet auf netz · ` : ''}${offen} lose</span></div>
   <div class="syne mega kopf">IDE<br><span class="out">EN</span><span class="acc">*</span></div>
   <div class="eingabe">
-    <textarea id="ideeText" rows="2" placeholder="sag's einfach …">${esc(ideeEntwurf.text)}</textarea>
+    <textarea id="ideeText" rows="2" placeholder="${ideeEntwurf.app ? 'was soll die app anders machen oder dazubekommen …' : 'sag&#39;s einfach …'}">${esc(ideeEntwurf.text)}</textarea>
     ${ideeEntwurf.bildUrl ? `<div class="vorschau" style="background-image:url('${ideeEntwurf.bildUrl}')"><button data-akt="bild-weg" aria-label="bild entfernen">×</button></div>` : ''}
     <div class="reihe">
       <button class="puff sm" data-akt="sprechen" id="sprechKnopf">🎙 sprechen</button>
       <button class="puff sm ghost" data-akt="idee-bild">+ bild</button>
     </div>
-    ${waehlerHtml('neu', ideeEntwurf.passtZu, '', '+ passt zu …')}
+    <div><button class="zuordnen ${ideeEntwurf.app ? 'an' : ''}" data-akt="idee-app">${ideeEntwurf.app ? '✓ wunsch für die app ✕' : '⚙ ist ein wunsch für die app'}</button></div>
+    ${ideeEntwurf.app ? '<div class="mono grau" style="margin-top:6px">claude baut das bei „mach alle deine aufgaben“ direkt in die app ein</div>' : waehlerHtml('neu', ideeEntwurf.passtZu, '', '+ passt zu …')}
     <div style="margin-top:10px;text-align:right"><button class="puff" data-akt="idee-speichern">festhalten</button></div>
   </div>
+  ${appWuenscheHtml()}
   <input id="ideeSuche" class="suche" type="search" placeholder="⌕ alle ideen durchsuchen …" autocomplete="off">
   <div id="ideenListe" style="margin-top:14px">${IDEEN.map((i, k) => `<div class="ik" data-lose="${lose(i) ? 1 : ''}" ${lose(i) ? '' : 'hidden'}>${ideeKarte(i, k)}</div>`).join('')}
     <div class="leer-hinweis" id="ideenLeer" ${offen ? 'hidden' : ''} style="margin-top:20px">${IDEEN.length ? 'Keine losen Ideen – alles ist bei seinem Piece. Die Suche findet trotzdem alles.' : 'Noch nichts. Einfach reinsprechen – auch halbe Gedanken.'}</div></div>`;
 }
+// Wünsche für die App: Ideen mit passtZu 'app'. Claude setzt sie bei „mach alle deine Aufgaben“ um und trägt sie in atelier.json → appWuensche ein.
+function appWuenscheHtml() {
+  const W = IDEEN.filter(i => i.passtZu === 'app'); if (!W.length) return '';
+  const st = D.appWuensche || {};
+  const fertig = i => !!(st[i.id] && st[i.id].erledigt);
+  const offen = W.filter(i => !fertig(i)).length;
+  return `<details class="sek app-wuensche" ${offen ? 'open' : ''}><summary><span class="tt">wünsche für die app</span><span class="zst mono">${offen} offen · ${W.length - offen} umgesetzt</span></summary><div class="sek-inhalt">${W.map(i => { const s = st[i.id] || {};
+    return `<div class="aw ${s.erledigt ? 'fertig' : ''}"><div class="mono grau">${datumKurz(i.datum)} · ${s.erledigt ? '✓ umgesetzt' + (s.version ? ' in v' + esc(String(s.version)) : '') : s.frage ? '? claude hat eine frage' : '○ offen – kommt bei „mach alle deine aufgaben“'}</div><div class="ser">${esc(i.text)}</div>${s.notiz ? `<div class="mono acc" style="margin-top:4px">claude: ${esc(s.notiz)}</div>` : ''}${s.frage ? `<div class="mono acc" style="margin-top:4px">claude fragt: ${esc(s.frage)} – sprich die antwort einfach als neuen wunsch ein</div>` : ''}<div class="aktionen"><button class="puff sm ghost" data-akt="idee-loeschen" data-p="${esc(i._pfad)}">löschen</button></div></div>`; }).join('')}</div></details>`;
+}
 function ideeKarte(i, k) {
-  const zu = zuVon(i) === 'ich' ? { name: 'Ich' } : zuVon(i) ? findePiece(zuVon(i)) : null;
+  const zu = zuVon(i) === 'ich' ? { name: 'Ich' } : zuVon(i) === 'app' ? { name: 'App (Wunsch)' } : zuVon(i) ? findePiece(zuVon(i)) : null;
   const ziele = allePieces().filter(p => p.id !== 'idee-' + i.id);
   const zuordnen = !zu && !i.zumPiece && ziele.length ? waehlerHtml(i._pfad, null, 'idee-' + i.id, '+ gehört zu …') : '';
   const unten = `${i._wartet ? `<div class="mono" style="margin-top:8px;color:var(--acct)">⏳ wartet auf netz – wird automatisch hochgeladen</div>` : ''}${zu ? `<div class="mono" style="margin-top:8px;color:var(--acct)">→ gehört zu: ${esc(zu.name)}${i.frage != null ? ' (antwort)' : ''}${i.passtZu ? '' : ' · von claude erkannt'}</div>` : ''}${zuordnen}
@@ -815,7 +828,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 29</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 30</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -944,6 +957,7 @@ document.addEventListener('click', async e => {
       ideeEntwurf.bild = await verkleinere(f); ideeEntwurf.bildUrl = URL.createObjectURL(ideeEntwurf.bild); zeige.halten = true; zeige();
     }
     else if (akt === 'bild-weg') { ideeEntwurf.bild = null; ideeEntwurf.bildUrl = null; zeige.halten = true; zeige(); }
+    else if (akt === 'idee-app') { const f = $('#ideeText'); if (f) ideeEntwurf.text = f.value; ideeEntwurf.app = !ideeEntwurf.app; if (ideeEntwurf.app) ideeEntwurf.passtZu = ''; zeige.halten = true; zeige(); }
     else if (akt === 'idee-speichern') await ideeSpeichern(knopf);
     else if (akt === 'zum-piece') {
       const i = IDEEN.find(x => x._pfad === knopf.dataset.p); if (!i) return;
@@ -1017,6 +1031,7 @@ document.addEventListener('click', async e => {
       const vs = (p.varianten || []).map(v => v.kurz);
       const bausteine = ['puffiger', 'weniger puffy', 'verrückter', 'schlichter', 'andere farbe', 'anderes material', 'mehr details', 'weniger details', ...vs.map(k => 'mehr wie ' + k)];
       $('.seite:not([hidden]) #keineBox').innerHTML = `<div class="eingabe klein"><div class="mono acc">in welche richtung soll's gehen?</div>
+        <div class="mono grau" style="margin-top:4px">claude macht neue varianten und stellt dir dazu ein paar nachfragen – so kommt ihr näher an das, was du willst</div>
         <div class="chips bausteine">${bausteine.map(b => `<button class="chip" data-akt="baustein" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>
         <textarea id="keineText" rows="3" placeholder="sag's in deinen worten … z. b. „wie B, aber in rot und noch aufgeblasener“"></textarea>
         <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="keineText">🎙 sprechen</button>
@@ -1216,10 +1231,10 @@ async function ideeSpeichern(knopf) {
   const id = neueId(); let bildPfad = null;
   let ok = true;
   if (ideeEntwurf.bild) { bildPfad = `uploads/${id}.jpg`; ok = await schreibeSicher(bildPfad, ideeEntwurf.bild, 'Atelier-App: Bild zur Idee'); }
-  const idee = { id, text, datum: new Date().toISOString(), bild: bildPfad, passtZu: ideeEntwurf.passtZu || null, zumPiece: false };
+  const idee = { id, text, datum: new Date().toISOString(), bild: bildPfad, passtZu: ideeEntwurf.app ? 'app' : (ideeEntwurf.passtZu || null), zumPiece: false };
   ok = (await schreibeSicher(`ideen/${id}.json`, JSON.stringify(idee, null, 2), 'Atelier-App: neue Idee')) && ok;
   IDEEN.unshift(Object.assign(idee, { _pfad: `ideen/${id}.json` }, ok ? {} : { _wartet: true }));
-  ideeEntwurf = { text: '', bild: null, bildUrl: null, passtZu: '' };
+  ideeEntwurf = { text: '', bild: null, bildUrl: null, passtZu: '', app: false };
   toast(ok ? 'festgehalten ✦' : 'Kein Netz – die Idee ist auf dem Handy und wird später hochgeladen', ok ? 2600 : 5000); zeige.halten = true; zeige();
 }
 

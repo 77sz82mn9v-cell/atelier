@@ -333,3 +333,5 @@ button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border
 .extra-wahl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .extra-wahl button{width:38px;height:38px;border-radius:50%;border:1.5px solid #000;background:transparent;font:700 15px 'Bricolage Grotesque',sans-serif;cursor:pointer;color:inherit}
 .extra-wahl button.an{background:#000;color:#fff}
+.zuordnen.an{border-style:solid;background:var(--acc);color:#000}
+.app-wuensche{margin-top:18px}.app-wuensche .aw{padding:10px 0;border-top:1px dashed rgba(127,127,127,.35)}.app-wuensche .aw:first-child{border-top:0}.app-wuensche .aw.fertig .ser{opacity:.55}
