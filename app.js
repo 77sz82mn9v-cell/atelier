@@ -607,7 +607,9 @@ function archiv() {
       ${p.kollektion ? `<div class="mono grau">kollektion: ${esc(p.kollektion)}</div>` : ''}
     </a>`;
   const GRUPPEN = [['arbeit', 'in arbeit'], ['idee', 'ideen-stadium'], ['fertig', 'fertig']];
-  const bald = IDEEN.filter(i => i.zumPiece);
+  // nur Ideen, aus denen Claude noch kein Piece gebaut hat (Feld ausIdee am Piece) – wie die Piece-Liste darüber
+  const gebautAus = new Set(D.pieces.map(p => p.ausIdee).filter(Boolean));
+  const bald = IDEEN.filter(i => i.zumPiece && !gebautAus.has(i.id));
   return `
   <div class="syne gross" style="margin-top:calc(56px + var(--st))">ARCH<br><span class="out">IV</span><span class="ser acc" style="text-transform:none;font-size:26px;letter-spacing:0;margin-left:10px">${alle.length} Pieces</span></div>
   <div class="filter">
@@ -723,14 +725,14 @@ function stil() {
     ${(s.stichworte || []).length ? `<div class="chips">${s.stichworte.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div>` : ''}
   </section>
   ${inspoTage()}
-  ${test ? `<section class="sek inspo-runde">
-    <div class="runde-kopf"><span class="runde-datum">${test.datum ? `${String(test.datum).slice(8, 10)}.${String(test.datum).slice(5, 7)}.` : ''} · geschmackstest</span></div>
-    <div class="runde-info">${(test.bilder || []).length} inspos · ${favs.size} ♥${test.aufgeraeumt ? ' · nur noch deine herzen' : ''}</div>
+  ${test ? `<details class="sek inspo-runde" data-runde="geschmackstest" ${inspoOffen.has('geschmackstest') ? 'open' : ''}><summary>
+    <div class="runde-kopf"><span class="runde-datum lang">${test.datum ? `${String(test.datum).slice(8, 10)}.${String(test.datum).slice(5, 7)}.` : ''} · geschmackstest</span><span class="runde-pfeil">▾</span></div>
+    <div class="runde-info">${(test.bilder || []).length} inspos · ${favs.size} ♥${test.aufgeraeumt ? ' · nur noch deine herzen' : ''}</div></summary>
     <p class="txt">Die ersten Inspos von Claude. Aufs Bild tippen = groß ansehen.</p>
     <div class="test">${(test.bilder || []).map(b => `
       <div class="tb ${favs.has(b.nr) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.nr + ' – ' + b.text)}">
         <span class="n">${b.nr}</span><button class="h" data-akt="fav" data-nr="${b.nr}" aria-label="favorit ${b.nr}">${favs.has(b.nr) ? '♥' : '♡'}</button></div>`).join('')}</div>
-  </section>` : ''}`;
+  </details>` : ''}`;
 }
 
 // „Ich“: deine Person und Positionierung – Claude pflegt das in atelier.json unter "ich"
@@ -788,6 +790,9 @@ function inspoKachel(b, n, herz) {
   return `<div class="tb ${herz.has(b.id) ? 'fav' : ''} ${m ? 'markiert' : ''}" data-insp="${esc(b.id)}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(b.text || '')}">
     <span class="n">${inspoMarkieren ? (m ? '✓' : '○') : n + 1}</span><button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${n + 1}">${herz.has(b.id) ? '♥' : '♡'}</button></div>`;
 }
+// Inspo-Runden sind zugeklappt; welche du aufgeklappt hast, bleibt beim Neuzeichnen offen
+const inspoOffen = new Set();
+document.addEventListener('toggle', e => { const d = e.target; if (!d.matches || !d.matches('details.inspo-runde')) return; d.open ? inspoOffen.add(d.dataset.runde) : inspoOffen.delete(d.dataset.runde); }, true);
 function inspoTage() {
   const alle = D.inspos || []; if (!alle.length) return '';
   const herz = new Set(HERZEN.herzen || []);
@@ -809,12 +814,12 @@ function inspoTage() {
   const keins = new Set(HERZEN.keins || []);
   return leiste + gruppen.map((g, k) => { const liste = g.liste, t = tagVon(g), h = liste.filter(i => herz.has(i.id)).length, nix = !h && keins.has(g.r);
     const amTag = gruppen.filter(x => tagVon(x) === t), nr = amTag.length - amTag.indexOf(g);
-    return `<section class="sek inspo-runde ${h || nix ? '' : 'ungesehen'} ${nix ? 'keins' : ''}" ${k === 0 ? 'id="neu"' : ''}>
-      <div class="runde-kopf"><span class="runde-datum">${tagLabel(t)}${amTag.length > 1 ? ` · runde ${nr}` : ''}</span>${h || nix ? '' : '<span class="runde-neu">neu</span>'}</div>
-      <div class="runde-info">${liste.length} inspos · ${h} ♥${nix ? ' · keins gefällt dir – verschwindet bei der nächsten Suche' : h ? '' : ' · noch nicht angeschaut'}</div>
+    return `<details class="sek inspo-runde ${h || nix ? '' : 'ungesehen'} ${nix ? 'keins' : ''}" ${k === 0 ? 'id="neu"' : ''} data-runde="${esc(g.r)}" ${inspoOffen.has(g.r) ? 'open' : ''}><summary>
+      <div class="runde-kopf"><span class="runde-datum">${tagLabel(t)}${amTag.length > 1 ? ` · runde ${nr}` : ''}</span>${h || nix ? '' : '<span class="runde-neu">neu</span>'}<span class="runde-pfeil">▾</span></div>
+      <div class="runde-info">${liste.length} inspos · ${h} ♥${nix ? ' · keins gefällt dir – verschwindet bei der nächsten Suche' : h ? '' : ' · noch nicht angeschaut'}</div></summary>
       ${k === 0 ? `<p class="txt">Von Claude – crazy, aber tragbar. Herz = mehr davon. Ungelikte verschwinden bei der nächsten Runde (wenn du hier mindestens eins gelikt hast – oder „keins gefällt mir“ gedrückt hast).</p>` : ''}
       <div class="test">${liste.map((b, n) => inspoKachel(b, n, herz)).join('')}</div>
-      ${h ? '' : `<div class="runde-keins"><button class="puff sm ${nix ? '' : 'ghost'}" data-akt="inspo-keins" data-r="${esc(g.r)}">${nix ? '↺ doch nicht – zurücknehmen' : '✕ keins gefällt mir'}</button></div>`}</section>`; }).join('');
+      ${h ? '' : `<div class="runde-keins"><button class="puff sm ${nix ? '' : 'ghost'}" data-akt="inspo-keins" data-r="${esc(g.r)}">${nix ? '↺ doch nicht – zurücknehmen' : '✕ keins gefällt mir'}</button></div>`}</details>`; }).join('');
 }
 
 function setup() {
@@ -828,7 +833,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 30</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 31</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;

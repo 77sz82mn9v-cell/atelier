@@ -335,3 +335,9 @@ button.zuordnen{cursor:pointer}.waehler-feld{margin-top:10px;padding:12px;border
 .extra-wahl button.an{background:#000;color:#fff}
 .zuordnen.an{border-style:solid;background:var(--acc);color:#000}
 .app-wuensche{margin-top:18px}.app-wuensche .aw{padding:10px 0;border-top:1px dashed rgba(127,127,127,.35)}.app-wuensche .aw:first-child{border-top:0}.app-wuensche .aw.fertig .ser{opacity:.55}
+details.inspo-runde>summary{list-style:none;cursor:pointer}
+details.inspo-runde>summary::-webkit-details-marker{display:none}
+.runde-pfeil{margin-left:auto;font:800 22px/1 Syne,sans-serif;transition:transform .2s;transform:rotate(-90deg)}
+details.inspo-runde[open] .runde-pfeil{transform:none}
+details.inspo-runde[open]>summary{margin-bottom:10px}
+.runde-kopf .runde-datum{min-width:0}.runde-datum.lang{font-size:22px}
