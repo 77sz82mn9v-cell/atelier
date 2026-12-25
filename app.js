@@ -418,7 +418,7 @@ function fahrplan(p) {
     { st: 'Ausarbeiten', wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: !!p.ausgearbeitet },
     shoot.wartetAuf ? { st: 'Shooting', wer: 'du', t: shoot.wartetAuf, ok: false } : null,
     { st: 'Shooting', wer: 'claude', t: auftrag('shooting-neu') ? 'Shooting-Bilder nach deinem Wunsch neu generieren' : 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0 && !auftrag('shooting-neu') },
-    { st: 'Shooting', wer: 'du', t: 'Shooting-Bilder ansehen: „passt so“ – oder ♥/✕ und ändern', ok: !!(AUSWAHL.shootingOk || {})[p.id] && !auftrag('shooting-neu'), wo: '#shooting' },
+    { st: 'Shooting', wer: 'du', t: 'Shooting-Bilder ansehen: „passt so“ – oder ♥/✕ und ändern', ok: shootBestaetigt(p) && !auftrag('shooting-neu'), wo: '#shooting' },
     { st: 'Video', wer: 'claude', t: auftrag('hooks-neu') ? 'Neue Hooks schreiben (keiner hat gepasst)' : 'Video-Ablauf und Hooks schreiben', ok: hooks.length > 0 && (video.ablauf || []).length > 0 && !auftrag('hooks-neu') },
     { st: 'Video', wer: 'du', t: 'Hook wählen', ok: hook != null || hooks.length === 1, wo: '#video' },
     { st: 'Video', wer: 'du', t: 'Video filmen und abhaken (dann ist das Piece abgeschlossen)', ok: abgeschlossen(p), wo: '#video' },
@@ -496,7 +496,7 @@ function piece(id) {
   setzeFarbe(p.farbe);
   const si = STATI.indexOf(statusVon(p));
   const mb = p.moodboard || {};
-  const shoot = p.shooting || {};
+  const shoot = shootSicht(p);
   const v = p.video;
   const dazu = IDEEN.filter(i => gehoertZu(i, p) && i.frage == null && !i.zumPiece);
   const gl = gewListe(p), gew = gl.join(' + ');
@@ -534,7 +534,7 @@ function piece(id) {
       ? `<div class="mono acc" style="margin-top:14px">✓ neue richtung ist bei claude – die neuen bilder kommen hierher</div>`
       : `<div id="keineBox" style="margin-top:14px"><button class="puff sm ghost" data-akt="keine-auf" data-id="${esc(p.id)}">keine passt so richtig →</button></div>`) : ''}
     ${(p.bitten || []).map(b => `<div class="leer-hinweis">${esc(b)}</div>`).join('')}`;
-  const shootOffen = AUFTRAEGE.some(a => a.piece === p.id && a.art === 'shooting-neu'), shootOk = !shootOffen && !!(AUSWAHL.shootingOk || {})[p.id];
+  const shootAuftrag = AUFTRAEGE.find(a => a.piece === p.id && a.art === 'shooting-neu'), shootOffen = !!shootAuftrag, shootOk = !shootOffen && shootBestaetigt(p);
   const marks = shootMarks[p.id] || (shootMarks[p.id] = {});
   const shootingHtml = `${(shoot.bilder || []).length ? `<div class="shoot-raster">${shoot.bilder.map((b, k) => { const m = marks[k + 1];
       return `<div class="sr ${m || ''}"><div class="sr-bild" data-bild="${esc(b)}" data-lupe="${esc(b)}" data-lupetext="Bild ${k + 1}"></div><span class="sr-nr">${k + 1}</span>
@@ -545,8 +545,8 @@ function piece(id) {
     ${!(shoot.konzepte || []).length && !(shoot.shotlist || []).length && !(shoot.bilder || []).length ? `<div class="leer-hinweis">Kommt nach dem Ausarbeiten: Konzept, Shotlist und Bilder.</div>` : ''}
     ${shoot.wartetAuf ? `<div class="leer-hinweis" style="border-style:solid">Du bist dran: ${esc(shoot.wartetAuf)}.</div>` : ''}
     ${(shoot.bilder || []).length ? (shootOffen
-      ? `<div class="mono acc" style="margin-top:14px">✓ deine auswahl ist bei claude – die neuen bilder kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
-      : shootOk ? `<div class="gewaehlt-ok" style="margin-top:14px"><b>✓</b><span>Shooting steht – du hast die Bilder bestätigt.<br><button class="puff sm ghost" style="margin-top:8px" data-akt="shoot-wieder-auf" data-id="${esc(p.id)}">doch noch was ändern</button></span></div>`
+      ? `<div class="mono acc" style="margin-top:14px">✓ ${shootAuftrag.mehr ? 'deine extra-bilder sind' : 'deine auswahl ist'} bei claude – die neuen bilder kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
+      : shootOk ? `<div class="gewaehlt-ok" style="margin-top:14px"><b>✓</b><span>Shooting steht – du hast die Bilder bestätigt.<br><span class="reihe" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="puff sm ghost" data-akt="shoot-mehr-auf" data-id="${esc(p.id)}">+ weitere bilder</button><button class="puff sm ghost" data-akt="shoot-wieder-auf" data-id="${esc(p.id)}">doch noch was ändern</button></span></span></div><div id="shootMehr"></div>`
       : shootFormular(p)) : ''}`;
   const videoHtml = `${v ? `
       ${(v.hooks || []).length > 1 ? `<div class="mono acc" style="margin-top:4px">${hookWahl == null ? 'hooks — tipp deinen an' : 'dein hook'}</div>` : ''}
@@ -583,7 +583,7 @@ function piece(id) {
   ${block('fragen', 'Fragen', 'Fragen', 'Tipp eine Frage an, die du beantworten willst – in welcher Reihenfolge du magst. Sag einfach frei, was du denkst.', fragenHtml)}
   ${p.ohneVarianten ? '' : block('varianten', p.variantenFinal ? 'Variante' : 'Varianten', 'Varianten', p.variantenFinal ? 'Bild antippen = groß ansehen.' : frOk ? 'Tipp eine oder mehrere an. Bild antippen = groß ansehen.' : '', variantenHtml)}
   ${block('ausarbeiten', 'Ausarbeiten', 'Ausarbeiten', '', (p.ausarbeiten || []).length ? p.ausarbeiten.map(a => `<div class="shot"><b>✦</b><span>${esc(a)}</span></div>`).join('') : `<div class="leer-hinweis">Details, Material und Nähnotizen – schreibt Claude nach deiner Varianten-Wahl.</div>`)}
-  ${block('shooting', 'Shooting', 'Shooting', (shoot.bilder || []).length ? 'Bild antippen = groß ansehen. ♥ = gefällt, mehr davon · ✕ = raus, Claude ersetzt es durch ein besseres · ohne Zeichen = bleibt. Unten: extra Bilder und Richtung.' : '', shootingHtml)}
+  ${block('shooting', 'Shooting', 'Shooting', (shoot.bilder || []).length ? 'Bild antippen = groß ansehen. ♥ = gefällt, mehr davon · ✕ = raus (sagst du im Text, was anders sein soll, macht Claude ein besseres) · ohne Zeichen = bleibt. Unten: extra Bilder und Richtung.' : '', shootingHtml)}
   ${block('video', 'Video', 'Video', 'Wähl deinen Hook, film nach dem Ablauf – danach unten abhaken.', videoHtml)}
 
   <section class="sek"><div class="mono">ideen dazu</div>
@@ -759,14 +759,18 @@ function fragenZiel() {
 }
 
 // Shooting-Auswahl: pro Piece Markierungen (♥/✕) und Anzahl extra Bilder, bis du an Claude schickst
-const shootMarks = {}, shootExtra = {};
+const shootMarks = {}, shootExtra = {}, shootMehrN = {};
+// ✕ ohne extra Bilder und ohne Wunsch = die Bilder fliegen nur raus (die App blendet sie sofort aus, Claude räumt beim nächsten Mal auf) und das Shooting ist fertig
+function shootSicht(p) { const s = p.shooting || {}, weg = new Set(((AUSWAHL.shootRaus || {})[p.id]) || []); return Object.assign({}, s, { bilder: (s.bilder || []).filter(b => !weg.has(b)) }); }
+// bestätigt: deine Auswahl in der App (false = wieder aufgemacht), sonst Claudes Vermerk shooting.ok
+function shootBestaetigt(p) { const v = (AUSWAHL.shootingOk || {})[p.id]; return v === undefined || v === null ? !!(p.shooting || {}).ok : !!v; }
 function shootZusammenfassung(id) {
   const m = shootMarks[id] || {}, z = w => Object.values(m).filter(x => x === w).length, e = shootExtra[id] || 0;
-  return `${z('mag')} ♥ · ${z('raus')} raus${z('raus') ? ' (werden durch bessere ersetzt)' : ''} · ${e} extra`;
+  return `${z('mag')} ♥ · ${z('raus')} raus${z('raus') ? ' (ohne Text fliegen sie nur raus, mit Text macht Claude bessere)' : ''} · ${e} extra`;
 }
-const shootLeer = id => { const m = shootMarks[id] || {}, f = $('.seite:not([hidden]) #shootAendern');
-  return !Object.values(m).includes('raus') && !(shootExtra[id] || 0) && !(f && (f.querySelector('.chip.an') || ($('#shootText') || {}).value?.trim())); };
-function shootKnopf(id) { const k = $('.seite:not([hidden]) [data-akt="shoot-aendern-speichern"]'); if (k) k.textContent = shootLeer(id) ? '✓ passt so – fertig' : 'an claude schicken'; }
+const shootOhneWunsch = id => { const f = $('.seite:not([hidden]) #shootAendern'); return !(shootExtra[id] || 0) && !(f && (f.querySelector('.chip.an') || ($('#shootText') || {}).value?.trim())); };
+const shootLeer = id => !Object.values(shootMarks[id] || {}).includes('raus') && shootOhneWunsch(id);
+function shootKnopf(id) { const k = $('.seite:not([hidden]) [data-akt="shoot-aendern-speichern"]'); if (k) k.textContent = shootLeer(id) ? '✓ passt so – fertig' : shootOhneWunsch(id) ? '✕ nur raus – fertig' : 'an claude schicken'; }
 document.addEventListener('input', e => { if (e.target.id === 'shootText') { const f = e.target.closest('#shootAendern'); if (f) shootKnopf(f.dataset.id); } });
 function shootFormular(p) {
   const bausteine = ['mehr wie meine shootings', 'piece größer im bild', 'näher ran', 'andere pose', 'anderes licht', 'andere location', 'mehr action', 'ruhiger'];
@@ -779,7 +783,7 @@ function shootFormular(p) {
     <div class="chips bausteine">${bausteine.map(b => `<button class="chip" data-akt="baustein" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>
     <textarea id="shootText" rows="3" placeholder="sag's in deinen worten … z. b. „bild 3 gefällt mir, aber im regen und von unten“"></textarea>
     <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="shootText">🎙 sprechen</button>
-    <button class="puff sm" data-akt="shoot-aendern-speichern" data-id="${esc(p.id)}">${shootLeer(p.id) ? '✓ passt so – fertig' : 'an claude schicken'}</button></div></div>`;
+    <button class="puff sm" data-akt="shoot-aendern-speichern" data-id="${esc(p.id)}">${shootLeer(p.id) ? '✓ passt so – fertig' : shootOhneWunsch(p.id) ? '✕ nur raus – fertig' : 'an claude schicken'}</button></div></div>`;
 }
 
 // Inspos: alle oder nur deine Herzen; „markieren“ = mehrere antippen und als Idee weiterschicken
@@ -833,7 +837,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 31</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 32</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -1044,9 +1048,37 @@ document.addEventListener('click', async e => {
     }
     else if (akt === 'baustein') { knopf.classList.toggle('an'); const f = knopf.closest('#shootAendern'); if (f) shootKnopf(f.dataset.id); }
     else if (akt === 'shoot-wieder-auf') {
-      delete AUSWAHL.shootingOk[knopf.dataset.id];
+      AUSWAHL.shootingOk = Object.assign({}, AUSWAHL.shootingOk, { [knopf.dataset.id]: false });
       spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl'));
       zeige.halten = true; zeige();
+    }
+    else if (akt === 'shoot-mehr-auf') {
+      // Shooting ist fertig, du willst trotzdem noch mehr Bilder: Anzahl + Beschreibung (auch gesprochen)
+      const p = findePiece(knopf.dataset.id); if (!p) return;
+      const n = shootMehrN[p.id] || 5;
+      $('.seite:not([hidden]) #shootMehr').innerHTML = `<div class="eingabe klein shoot-form"><div class="mono acc">weitere shooting-bilder – wie viele?</div>
+        <div class="extra-wahl mehr-wahl">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(k => `<button class="${k === n ? 'an' : ''}" data-akt="shoot-mehr-n" data-id="${esc(p.id)}" data-n="${k}">${k}</button>`).join('')}</div>
+        <div class="mono grau" style="margin-top:14px">wie sollen sie sein?</div>
+        <textarea id="shootMehrText" rows="3" placeholder="sag's in deinen worten … z. b. „noch drei im regen, eins ganz nah an den knöpfen“"></textarea>
+        <div class="reihe" style="justify-content:space-between;margin-top:8px"><button class="puff sm" data-akt="sprechen" data-feld="shootMehrText">🎙 sprechen</button>
+        <button class="puff sm" data-akt="shoot-mehr-speichern" data-id="${esc(p.id)}">an claude schicken</button></div></div>`;
+      knopf.closest('.reihe').querySelector('[data-akt="shoot-mehr-auf"]').hidden = true;
+    }
+    else if (akt === 'shoot-mehr-n') {
+      shootMehrN[knopf.dataset.id] = Number(knopf.dataset.n);
+      $$('.seite:not([hidden]) .mehr-wahl button').forEach(b => b.classList.toggle('an', b === knopf));
+    }
+    else if (akt === 'shoot-mehr-speichern') {
+      stoppeSprechen();
+      const p = findePiece(knopf.dataset.id); if (!p) return;
+      const t = ($('#shootMehrText').value || '').trim(), extra = shootMehrN[p.id] || 5;
+      if (!t) { toast('Sag kurz, wie die Bilder sein sollen'); return; }
+      const id = neueId();
+      const a = { id, art: 'shooting-neu', mehr: true, piece: p.id, raus: [], gefaellt: [], extra, bilderStand: shootSicht(p).bilder, bausteine: [], text: `Weitere Shooting-Bilder für ${p.name}: ${extra} extra – ${t}`, wunsch: t, datum: new Date().toISOString() };
+      knopf.disabled = true; knopf.textContent = 'speichert …';
+      await schreibe(`auftraege/${id}.json`, JSON.stringify(a, null, 2), 'Atelier-App: weitere Shooting-Bilder');
+      delete shootMehrN[p.id];
+      AUFTRAEGE.push(Object.assign(a, { _pfad: `auftraege/${id}.json` })); toast('Gespeichert – Claude macht sie beim nächsten „mach alle deine Aufgaben“ ✦'); zeige.halten = true; zeige();
     }
     else if (akt === 'shoot-mark') {
       e.stopPropagation();
@@ -1077,16 +1109,18 @@ document.addEventListener('click', async e => {
       const p = findePiece(knopf.dataset.id); if (!p) return;
       const bs = $$('.seite:not([hidden]) #shootAendern .chip.an').map(b => b.dataset.b);
       const t = ($('#shootText').value || '').trim();
-      const m = shootMarks[p.id] || {}, bilder = (p.shooting || {}).bilder || [];
+      const m = shootMarks[p.id] || {}, bilder = shootSicht(p).bilder;
       const liste = w => Object.keys(m).filter(k => m[k] === w).map(Number).sort((x, y) => x - y);
       const mag = liste('mag'), raus = liste('raus'), extra = shootExtra[p.id] || 0;
-      if (!bs.length && !t && !raus.length && !extra) {
+      if (!bs.length && !t && !extra) {
+        // nichts Neues gewünscht: markierte fliegen nur raus, Shooting ist fertig
         AUSWAHL.shootingOk = Object.assign({}, AUSWAHL.shootingOk, { [p.id]: new Date().toISOString() });
+        if (raus.length) { const sr = AUSWAHL.shootRaus = Object.assign({}, AUSWAHL.shootRaus); sr[p.id] = [...new Set([...(sr[p.id] || []), ...raus.map(n => bilder[n - 1]).filter(Boolean)])]; }
         delete shootMarks[p.id]; delete shootExtra[p.id];
         spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Shooting bestätigt'));
-        toast('Shooting steht ✓ – weiter geht’s mit dem Video'); zeige.halten = true; zeige(); return;
+        toast(raus.length ? `${raus.length === 1 ? '1 Bild' : raus.length + ' Bilder'} raus – Shooting steht ✓` : 'Shooting steht ✓ – weiter geht’s mit dem Video'); zeige.halten = true; zeige(); return;
       }
-      if ((AUSWAHL.shootingOk || {})[p.id]) { delete AUSWAHL.shootingOk[p.id]; spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl')); }
+      if (shootBestaetigt(p)) { AUSWAHL.shootingOk = Object.assign({}, AUSWAHL.shootingOk, { [p.id]: false }); spaeter('auswahl', () => schreibe('stil/auswahl.json', JSON.stringify(AUSWAHL, null, 2), 'Atelier-App: Auswahl')); }
       const id = neueId();
       const teile = [raus.length ? `raus: Bild ${raus.join(', ')}` : '', mag.length ? `gefällt: Bild ${mag.join(', ')}` : '', extra ? `${extra} extra` : '', bs.join(', '), t].filter(Boolean);
       const a = { id, art: 'shooting-neu', piece: p.id, raus, gefaellt: mag, extra, bilderStand: bilder, bausteine: bs, text: `Shooting-Bilder für ${p.name}: ${teile.join(' – ')}`, wunsch: t, datum: new Date().toISOString() };
