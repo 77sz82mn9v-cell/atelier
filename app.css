@@ -341,3 +341,4 @@ details.inspo-runde>summary::-webkit-details-marker{display:none}
 details.inspo-runde[open] .runde-pfeil{transform:none}
 details.inspo-runde[open]>summary{margin-bottom:10px}
 .runde-kopf .runde-datum{min-width:0}.runde-datum.lang{font-size:22px}
+.var .bild .detail{position:absolute;right:-6px;bottom:-8px;width:54px;height:54px;border-radius:50%;background:#1b1b1b center/cover;border:2px solid var(--acc,#e8ff3a);box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:zoom-in}

@@ -524,7 +524,7 @@ function piece(id) {
     : `<div class="leer-hinweis">Claude schreibt dir hier Fragen zu genau diesem Piece.</div>`;
   const variantenHtml = `${(p.varianten || []).length ? `<div class="varianten">${p.varianten.map(x => `
       <div class="var ${gl.includes(x.kurz) ? 'gew' : ''} ${frOk || fin ? '' : 'gesperrt'} ${fin ? 'final' : ''}" ${frOk && !fin ? `data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}"` : ''}>
-        ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}"></div>` : `<div class="bild leer"><span class="mono">bild kommt</span></div>`}
+        ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}">${x.detail ? `<div class="detail" data-bild="${esc(x.detail)}" data-lupe="${esc(x.detail)}" data-lupetext="${esc(x.titel + (x.detailText ? " – " + x.detailText : ""))}"></div>` : ""}</div>` : `<div class="bild leer"><span class="mono">bild kommt</span></div>`}
         <div class="vt">${esc(x.kurz)}${gl.includes(x.kurz) ? ' ✓' : ''}</div>${frOk && !fin ? `<div class="vh mono">${gl.includes(x.kurz) ? 'deine wahl' : gl.length ? 'tippen = dazu' : 'tippen = wählen'}</div>` : ''}<div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
       </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach deinen Antworten: 3 klar unterschiedliche Varianten, nur das Teil.</div>`}
     ${fin ? `<div class="gewaehlt-ok"><b>✓</b><span>Steht fest – das ist dein finales Teil. Damit geht's weiter.</span></div>` : gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>${gl.length > 1 ? `Varianten ${esc(gew)} sind deine Wahl` : `Variante ${esc(gew)} ist deine Wahl`} – gespeichert. Damit geht's weiter.<br><span class="mono grau">Weitere antippen = dazunehmen, nochmal antippen = abwählen.</span></span></div>` : ''}
@@ -837,7 +837,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 32</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 33</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
