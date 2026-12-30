@@ -402,3 +402,4 @@ body:not(.hell){--karte:#171717;--linie:rgba(255,255,255,.18);--leise:#a5a199}
 .sr-titel small{display:block;margin-top:3px;font:400 10.5px/1.3 "Space Mono",monospace;color:#6b645a}
 .pa-kopf span.h{display:grid;place-items:center;cursor:default}
 .pa-passt{opacity:.8}.pa-passt b{font:700 10.5px/1 "Space Mono",monospace;margin-right:4px}
+/* Stand v38: vier Skizzen-Stile, Skizzen-Ansicht pro Piece */
