@@ -359,3 +359,8 @@ body:not(.hell){--karte:#171717;--linie:rgba(255,255,255,.18);--leise:#a5a199}
 .skz-runde{margin-top:10px;font:800 24px/1.05 Syne,sans-serif;text-transform:uppercase}
 .puff:disabled{opacity:.45}
 .sr.skz{display:flex;flex-direction:column}.sr.skz .sr-titel{flex:1}
+/* v36: Weg zum eigenen Skizzen-Stil, Feedback-Feld zum Mischen */
+.stil-weg{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;font:700 10px/1 "Space Mono",monospace;letter-spacing:0}
+.stil-weg span{padding:7px 8px;border-radius:999px;border:1.5px solid currentColor;opacity:.45}.stil-weg .jetzt{opacity:1;background:var(--acc);border-color:var(--acc);color:#0d0d0d}
+.mix-titel{margin:18px 0 6px;font:800 22px/1.05 Syne,sans-serif;text-transform:uppercase}
+.mix-wahl{margin:8px 0 4px}.bausteine .chip.offen{outline:2px solid currentColor;outline-offset:2px}
