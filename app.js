@@ -330,6 +330,7 @@ const SICHERN = {
   varianten: id => { const p = findePiece(id); return [p.name, 'varianten', (p.varianten || []).flatMap(x => [{ bild: x.bild, name: `${p.name} – ${x.titel || x.kurz}` }, { bild: x.detail, name: `${p.name} – ${x.titel || x.kurz} Detail` }])]; },
   skizzen: id => { const p = findePiece(id); return [p.name, 'skizzen', skizzenSicht(p).map((b, k) => ({ bild: b.bild, name: `${p.name} – Skizze ${k + 1}${b.titel ? ' ' + b.titel : ''}` }))]; },
   shooting: id => { const p = findePiece(id); return [p.name, 'shooting', (shootSicht(p).bilder || []).map((b, k) => ({ bild: b, name: `${p.name} – Shooting ${k + 1}` }))]; },
+  stile: () => ['Dein Skizzen-Stil', 'deine stile', stilHaende().flatMap(h => [{ bild: h.bild, name: `Skizzen-Stil ${h.titel}` }, { bild: h.bildAbstrakt, name: `Skizzen-Stil ${h.titel} abstrakt` }])],
   beispiele: nr => { const r = stilProben().find(x => String(x.nr) === String(nr)) || {}; return ['Dein Skizzen-Stil', `runde ${nr}`, (r.bilder || []).flatMap((b, k) => [{ bild: b.bild, name: `Skizzen-Stil ${k + 1} ${b.titel || ''}` }, { bild: b.bildAbstrakt, name: `Skizzen-Stil ${k + 1} ${b.titel || ''} abstrakt` }])]; }
 };
 const sichernKnopf = (art, id) => `<div class="sichern-zeile"><button class="puff sm ghost" data-akt="sichern-auf" data-art="${art}" data-id="${esc(id)}">↓ in galerie sichern</button></div>`;
@@ -441,7 +442,7 @@ function start() {
   <div class="band syne"><span>${bandText}</span></div>
   ${(() => { const weg = NEU_WEG(), grenze = new Date(Date.now() - 7 * 864e5).toISOString();
     const neu = (D.neu || []).filter(x => String(x.datum) > grenze && !weg.includes(neuSchluessel(x))).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
-    return neu.length ? `<div class="neu-box lesbar"><div class="mono acc">neu für dich</div><div class="unter">○ antippen = gesehen, dann ist es weg</div>${neu.slice(0, 8).map(x => `<div class="neu-z"><button class="neu-ok" data-akt="neu-weg" data-s="${esc(neuSchluessel(x))}" aria-label="gesehen">○</button><a href="${x.piece ? '#/piece/' + esc(x.piece) : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a></div>`).join('')}</div>` : ''; })()}
+    return neu.length ? `<div class="neu-box lesbar"><div class="mono acc">neu für dich</div><div class="unter">○ antippen = gesehen, dann ist es weg</div>${neu.slice(0, 10).map(x => `<div class="neu-z"><button class="neu-ok" data-akt="neu-weg" data-s="${esc(neuSchluessel(x))}" aria-label="gesehen">○</button><a href="${x.piece ? '#/piece/' + esc(x.piece) + (x.ab ? '/' + esc(x.ab) : '') : (x.link || '#/')}"><span class="ser">${esc(x.text)}</span><i>→</i></a></div>`).join('')}</div>` : ''; })()}
   ${skizzenStand() === 'waehlen' ? `<a class="naechster neu-inspo" href="#/stil/skizzenstil" data-akt="zur-runde" data-r="skizzenstil"><div class="mono acc">dein skizzen-stil · runde ${esc(stilRunde().nr)}</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${stilRunde().bilder.length} Beispiele von Claude – gib ♥, was nach dir aussieht →</div></a>` : ''}
   ${neueInspos(true) ? `<a class="naechster neu-inspo" href="#/stil/${esc(skizzenRunde())}" data-akt="zur-runde" data-r="${esc(skizzenRunde())}"><div class="mono acc">neue skizzen</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos(true)} Skizzen warten auf dein ♥ – daraus wird dein Skizzen-Stil →</div></a>` : ''}
   ${neueInspos() ? `<a class="naechster neu-inspo" href="#/stil"><div class="mono acc">neue inspos</div><div class="ser" style="font-size:24px;line-height:1.05;margin-top:4px">${neueInspos()} Inspos noch nicht angeschaut – warten auf dein ♥ →</div></a>` : ''}
@@ -516,6 +517,9 @@ const istSkizze = i => i.art === 'skizzen';
 const skizzenRunde = () => { const l = (D.inspos || []).filter(istSkizze); return l.length ? rundeVon(l[l.length - 1]) : ''; };
 const skizzenHerzen = () => { const h = new Set(HERZEN.herzen || []); return (D.inspos || []).filter(i => istSkizze(i) && h.has(i.id)); };
 const skizzenStilSteht = () => !!(D.skizzenStil || {}).text; // Claude beschreibt ihn in atelier.json → skizzenStil
+// Steht der Stil, kann er aus mehreren bestehen (eine Handschrift): Claude sucht pro Skizze den passenden aus
+const stilHaende = () => (D.skizzenStil || {}).haende || [];
+const stilBausteine = () => stilHaende().map(h => 'mehr ' + h.titel.toLowerCase());
 // Stil-Finder: Claude zeichnet 10 Beispiele, deine ♥ machen jede Runde enger, bis nur noch eins übrig ist
 const stilProben = () => (D.skizzenStil || {}).beispiele || [];
 const stilRunde = () => { const l = stilProben(); return l[l.length - 1]; };
@@ -666,7 +670,7 @@ function piece(id) {
   const skzListe = skizzenSicht(p), skzOffen = AUFTRAEGE.some(a => a.piece === p.id && a.art === 'skizzen-neu'), skzOk = !skzOffen && skizzenBestaetigt(p);
   const skzM = skzMarks[p.id] || (skzMarks[p.id] = {});
   const skzKachel = ({ b, k }) => { const m = skzM[k + 1];
-    return `<div class="sr skz ${m || ''}"><div class="sr-bild" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(`Skizze ${k + 1}${b.titel ? ' – ' + b.titel : ''}`)}"></div><span class="sr-nr">${k + 1}</span>${b.titel ? `<div class="sr-titel">${esc(b.titel)}</div>` : ''}
+    return `<div class="sr skz ${m || ''}"><div class="sr-bild" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(`Skizze ${k + 1}${b.titel ? ' – ' + b.titel : ''}`)}"></div><span class="sr-nr">${k + 1}</span>${b.titel || b.hand ? `<div class="sr-titel">${esc(b.titel || '')}${b.hand ? `<small>${esc(b.hand.toLowerCase())}${b.abstrakt ? ' · abstrakt' : ''}</small>` : ''}</div>` : ''}
       ${skzOffen || skzOk ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="skz-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="skz-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; };
   // Eine Farb-Version pro Piece (farbe: true) steht groß am Ende; mehr davon nur, wenn du es im Feld darunter sagst
   const skzRaster = l => `<div class="shoot-raster ${l.length === 1 && l[0].b.farbe ? 'gross' : ''}">${l.map(skzKachel).join('')}</div>`;
@@ -678,7 +682,7 @@ function piece(id) {
     gewaehlt: '', steht: '' }[skizzenStand()];
   const skizzenHtml = `${skzListe.length ? Object.entries({ teil: 'nur das teil', model: 'am model', farbe: 'in den farben vom piece' }).map(([g, titel]) => { const l = skzListe.map((b, k) => ({ b, k })).filter(x => (x.b.farbe ? 'farbe' : x.b.gruppe === 'model' ? 'model' : 'teil') === g);
         return l.length ? `<div class="mono acc" style="margin-top:12px">${titel}</div>${skzRaster(l)}` : ''; }).join('') + sichernKnopf('skizzen', p.id)
-      : `<div class="leer-hinweis">Hier kommen deine Skizzen rein, gleichzeitig mit den Shooting-Bildern: das Teil von vorne und von der Seite (von hinten, wenn dort etwas Besonderes ist) – und angezogen, an einer Frau und an einem Mann. Jede Skizze ist eine eigene Idee und nicht dasselbe Bild in anderer Pose. Ob normal oder komplett abstrakt besser passt, entscheidet Claude pro Piece. Dazu kommt eine Skizze in den Farben vom Piece.</div>${skzWarten}`}
+      : `<div class="leer-hinweis">Hier kommen deine Skizzen rein, gleichzeitig mit den Shooting-Bildern: das Teil von vorne und von der Seite (von hinten, wenn dort etwas Besonderes ist) – und angezogen, an einer Frau und an einem Mann. Jede Skizze ist eine eigene Idee und nicht dasselbe Bild in anderer Pose. Welcher deiner Stile passt und ob normal oder abstrakt, entscheidet Claude. Dazu kommt eine Skizze in den Farben vom Piece.</div>${skzWarten}`}
     ${(p.skizzen || {}).notiz ? `<p class="mono grau" style="margin-top:8px">${esc(p.skizzen.notiz)}</p>` : ''}
     ${!skzListe.length ? '' : skzOffen ? `<div class="mono acc" style="margin-top:14px">✓ dein wunsch ist bei claude – die neuen skizzen kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
       : skzOk ? `<div class="gewaehlt-ok" style="margin-top:14px"><b>✓</b><span>Skizzen stehen – du hast sie bestätigt.<br><span class="reihe" style="gap:8px;margin-top:8px;flex-wrap:wrap">${mehrKnopf('skz', p.id, '+ weitere skizzen')}<button class="puff sm ghost" data-akt="skz-wieder-auf" data-id="${esc(p.id)}">doch noch was ändern</button></span></span></div>${mehrFormular('skz', p.id)}`
@@ -876,8 +880,12 @@ function stil() {
 // Beispiele für deinen Stil: ♥ geben, die nächste Runde wird enger; bleibt genau eins, ist das dein Stil
 const probenHerzen = r => { const h = new Set(HERZEN.herzen || []); return (r.bilder || []).filter(b => h.has(b.id)); };
 const probenPaare = r => (r.bilder || []).some(b => b.bildAbstrakt); // jedes Beispiel zweimal: normal und komplett abstrakt, dieselbe Handschrift
-const probenRaster = r => { const herz = new Set(HERZEN.herzen || []), h = (b, k) => `<button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${k + 1}">${herz.has(b.id) ? '♥' : '♡'}</button>`;
-  const seite = (b, k, bild, art) => bild ? `<div class="pa-b" data-bild="${esc(bild)}" data-lupe="${esc(bild)}" data-lupetext="${esc(`Beispiel ${k + 1}${b.titel ? ' – ' + b.titel : ''}, ${art}`)}"><span>${art}</span></div>` : '';
+const paarBild = (bild, art, text) => bild ? `<div class="pa-b" data-bild="${esc(bild)}" data-lupe="${esc(bild)}" data-lupetext="${esc(`${text}, ${art}`)}"><span>${art}</span></div>` : '';
+const stilKarten = () => `<div class="paare">${stilHaende().map(h => `<div class="tb paar"><div class="pa-kopf"><b>${esc(h.titel)}</b></div>
+      <div class="pa-bilder">${paarBild(h.bild, 'normal', `Skizzen-Stil ${h.titel}`)}${paarBild(h.bildAbstrakt, 'abstrakt', `Skizzen-Stil ${h.titel}`)}</div>${h.text ? `<p>${esc(h.text)}</p>` : ''}${h.passt ? `<p class="pa-passt"><b>passt zu</b> ${esc(h.passt)}</p>` : ''}</div>`).join('')}</div>${sichernKnopf('stile', '')}`;
+// Steht der Stil, sind die Herzen an den Beispielen nur noch Erinnerung (kein Knopf)
+const probenRaster = r => { const herz = new Set(HERZEN.herzen || []), h = (b, k) => skizzenStilSteht() ? (herz.has(b.id) ? '<span class="h">♥</span>' : '') : `<button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${k + 1}">${herz.has(b.id) ? '♥' : '♡'}</button>`;
+  const seite = (b, k, bild, art) => paarBild(bild, art, `Beispiel ${k + 1}${b.titel ? ' – ' + b.titel : ''}`);
   return (probenPaare(r) ? `<div class="paare">${(r.bilder || []).map((b, k) => `<div class="tb paar ${herz.has(b.id) ? 'fav' : ''}"><div class="pa-kopf"><span class="n">${k + 1}</span><b>${esc(b.titel || '')}</b>${h(b, k)}</div>
       <div class="pa-bilder">${seite(b, k, b.bild, 'normal')}${seite(b, k, b.bildAbstrakt, 'abstrakt')}</div>${b.text ? `<p>${esc(b.text)}</p>` : ''}</div>`).join('')}</div>`
     : `<div class="test">${(r.bilder || []).map((b, k) => `<div class="tb skz ${herz.has(b.id) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc([`Beispiel ${k + 1}`, b.titel, b.text].filter(Boolean).join(' – '))}">
@@ -927,8 +935,10 @@ function skizzenStilSektion() {
     ${!s.text && s.richtung ? `<div class="merkmal"><div class="t">Deine Richtung</div><p>${esc(s.richtung)}</p></div>` : ''}
     ${s.text ? `<p class="txt">${esc(s.text)}</p>
       ${(s.bilder || []).length ? `<div class="reihe" style="margin-top:12px">${s.bilder.map(b => bild(b, 'position:relative;width:88px;height:120px;background-size:contain;background-repeat:no-repeat;background-color:#fff;cursor:zoom-in', '', `data-lupe="${esc(b)}"`)).join('')}</div>` : ''}
+      ${stilHaende().length ? stilKarten() : ''}
       ${(s.merkmale || []).map(m => `<div class="merkmal"><div class="t">${esc(m.titel)}</div>${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>`).join('')}
-      <div class="mono grau" style="margin-top:12px;line-height:1.6">so zeichnet claude alle deine pieces – bis du sagst, dass du den stil ändern willst</div>
+      ${stilProben().length ? `<details class="alle-schritte" style="margin-top:18px"><summary class="mono">deine ${stilRunde().bilder.length} beispiele zum nachschauen ▾</summary>${stilProben().slice().reverse().map(probenRaster).join('')}</details>` : ''}
+      <div class="mono grau" style="margin-top:14px;line-height:1.6">so zeichnet claude alle deine pieces – bis du sagst, dass du den stil ändern willst</div>
       ${AUFTRAEGE.some(a => a.art === 'skizzen-stil') ? `<div class="mono acc" style="margin-top:12px">✓ dein wunsch ist bei claude</div>` : `<div id="skzStilBox" style="margin-top:12px"><button class="puff sm ghost" data-akt="skzstil-auf">stil ändern →</button></div>`}`
     : stilRunde() ? probenHtml(stilRunde())
     : stand === 'beispiele' ? `<div class="gewaehlt-ok"><b>✓</b><span>Genug gesammelt. Aus allen deinen ${h} ♥ macht Claude 10 komplett eigene Stile – sag „mach alle deine Aufgaben“.<br><button class="puff sm ghost" style="margin-top:8px" data-akt="skz-doch-mehr">doch noch mehr sammeln</button></span></div>`
@@ -1020,7 +1030,7 @@ const skzKnopf = id => skzWunsch(id) ? 'an claude schicken' : Object.values(skzM
 function skzZahl(id) { const m = Object.values(skzMarks[id] || {}), z = w => m.filter(x => x === w).length; return `${z('mag')} ♥ · ${z('raus')} raus${z('raus') ? ' (ohne Text fliegen sie nur raus, mit Text macht Claude bessere)' : ''} · ${skzExtra[id] || 0} extra`; }
 function skzStand(id) { const f = $('.seite:not([hidden]) #skzAendern'); if (f) { f.querySelector('#skzZahl').textContent = skzZahl(id); f.querySelector('[data-akt="skz-speichern"]').textContent = skzKnopf(id); } }
 function skizzenFormular(p) {
-  const bausteine = ['mehr in farbe', 'mehr frau', 'mehr mann', 'andere pose', 'mehr bewegung', 'von hinten dazu', 'mehr details', 'weniger linien', 'näher am echten teil'];
+  const bausteine = [...stilBausteine(), 'mehr in farbe', 'mehr frau', 'mehr mann', 'andere pose', 'mehr bewegung', 'von hinten dazu', 'mehr details', 'weniger linien', 'näher am echten teil'];
   const e = skzExtra[p.id] || 0, fs = formStand('skzAendern', p.id);
   return `<div class="eingabe klein shoot-form wunsch-form" id="skzAendern" data-id="${esc(p.id)}"><div class="mono acc">gefallen dir die skizzen? passt alles: einfach „passt so“. sonst ✕ markieren, extra skizzen wählen oder sagen, was anders sein soll.</div>
     <div class="mono" id="skzZahl" style="margin-top:6px">${esc(skzZahl(p.id))}</div>
@@ -1106,7 +1116,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 37</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 38</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -1127,7 +1137,7 @@ function seitenVeraltet() {
   for (const [k, s] of SEITEN) { if (s === sichtbar) s.alt = true; else { s.el.remove(); SEITEN.delete(k); } }
 }
 async function zeige() {
-  const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  const [name, arg, ab] = location.hash.replace(/^#\/?/, '').split('/');
   if (!Q.cfg && !DEMO && name !== 'setup') { location.hash = '#/setup'; return; }
   const fn = ROUTEN[name] || start;
   aktuelleRoute = name || 'start';
@@ -1148,6 +1158,7 @@ async function zeige() {
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (name === 'piece' ? 'start' : aktuelleRoute)));
   window.scrollTo(0, s.scroll || 0);
   if (neu && name === 'stil' && wert && !zeige.halten) zurRunde(wert);
+  if (name === 'piece' && ab && !zeige.halten) { const z = $$('.schritt-sek', s.el).find(x => x.id === ab); if (z) { z.open = true; z.scrollIntoView({ block: 'start' }); } }
   zeige.halten = false;
 }
 window.addEventListener('hashchange', zeige);
@@ -1393,7 +1404,7 @@ document.addEventListener('click', async e => {
       toast(akt === 'stil-fertig' ? 'Das ist dein Stil ✦' : 'Okay – du kannst weiter wählen'); seitenVeraltet(); zeige.halten = true; zeige();
     }
     else if (akt === 'skzstil-auf') {
-      const bausteine = ['lockerer', 'sauberer', 'dickere linien', 'feinere linien', 'mehr farbe', 'nur schwarz-weiß', 'mehr kritzeleien', 'neue skizzen-runde suchen'];
+      const bausteine = [...stilBausteine(), 'mehr abstrakt', 'mehr normal', 'lockerer', 'sauberer', 'dickere linien', 'feinere linien', 'mehr farbe', 'nur schwarz-weiß', 'mehr kritzeleien', 'neue skizzen-runde suchen'];
       $('.seite:not([hidden]) #skzStilBox').innerHTML = `<div class="eingabe klein"><div class="mono acc">wie soll dein skizzen-stil werden?</div>
         <div class="chips bausteine">${bausteine.map(b => `<button class="chip" data-akt="baustein" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>
         <textarea id="skzStilText" rows="3" placeholder="sag's in deinen worten …"></textarea>
