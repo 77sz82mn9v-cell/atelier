@@ -295,8 +295,81 @@ function toast(text, ms = 2600) {
 async function lupe(pfad, text) {
   const u = await bildUrl(pfad); if (!u) return;
   const o = document.createElement('div'); o.className = 'lupe';
-  o.innerHTML = `<img src="${u}" alt=""><div class="ser">${esc(text || '')}</div><div class="mono grau" style="margin-top:16px">tippen zum schließen</div>`;
+  o.innerHTML = `<img src="${u}" alt=""><div class="ser">${esc(text || '')}</div><button class="puff sm sichern-eins">↓ in galerie sichern</button><div class="mono grau">tippen zum schließen</div>`;
+  let datei = null; const laedt = dateiVon(pfad, text).then(d => { datei = d; }).catch(() => {});
+  o.querySelector('.sichern-eins').onclick = async e => {
+    e.stopPropagation();
+    if (!datei) await laedt;
+    if (!datei) { toast('Das Bild lässt sich gerade nicht laden'); return; }
+    const w = await sichere([datei]); if (w) toast(w);
+  };
   o.onclick = () => o.remove(); document.body.appendChild(o);
+}
+
+/* Bilder in die Galerie vom Handy. Eine Web-App darf dort nicht selbst hineinschreiben: Das geht nur über das Teilen-Menü
+   („Bild sichern“), und das öffnet sich nur direkt beim Tippen. Darum sind die Bilder vorher schon geladen. */
+const dateiName = (name, pfad) => (String(name || '').replace(/[^\p{L}\p{N} ,.&+()–-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Atelier') + '.' + (pfad.split('.').pop() || 'jpg').toLowerCase();
+async function dateiVon(pfad, name) { const b = await blobVon(pfad); return b ? new File([b], dateiName(name, pfad), { type: b.type }) : null; }
+const kannTeilen = l => { try { return !!navigator.canShare && navigator.canShare({ files: l }); } catch (e) { return false; } };
+// Gibt den Text für die Meldung zurück – oder '' wenn du das Menü wieder zugemacht hast
+async function sichere(dateien) {
+  if (kannTeilen(dateien)) {
+    try { await navigator.share({ files: dateien }); return 'Erledigt ✦'; } // nur die Bilder, ohne Text: sonst fehlt „Bild sichern“ im Menü
+    catch (e) {
+      if (e.name === 'NotAllowedError') return 'Tipp bitte nochmal auf den Knopf';
+      return ['AbortError', 'InvalidStateError'].includes(e.name) ? '' : 'Hat nicht geklappt: ' + e.message;
+    }
+  }
+  for (const d of dateien) { // kein Teilen-Menü (Computer): herunterladen
+    const a = document.createElement('a'), u = URL.createObjectURL(d); a.href = u; a.download = d.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000); await new Promise(r => setTimeout(r, 200));
+  }
+  return dateien.length === 1 ? 'Bild heruntergeladen ✦' : `${dateien.length} Bilder heruntergeladen ✦`;
+}
+const SICHERN = {
+  varianten: id => { const p = findePiece(id); return [p.name, 'varianten', (p.varianten || []).flatMap(x => [{ bild: x.bild, name: `${p.name} – ${x.titel || x.kurz}` }, { bild: x.detail, name: `${p.name} – ${x.titel || x.kurz} Detail` }])]; },
+  skizzen: id => { const p = findePiece(id); return [p.name, 'skizzen', skizzenSicht(p).map((b, k) => ({ bild: b.bild, name: `${p.name} – Skizze ${k + 1}${b.titel ? ' ' + b.titel : ''}` }))]; },
+  shooting: id => { const p = findePiece(id); return [p.name, 'shooting', (shootSicht(p).bilder || []).map((b, k) => ({ bild: b, name: `${p.name} – Shooting ${k + 1}` }))]; },
+  beispiele: nr => { const r = stilProben().find(x => String(x.nr) === String(nr)) || {}; return ['Dein Skizzen-Stil', `runde ${nr}`, (r.bilder || []).flatMap((b, k) => [{ bild: b.bild, name: `Skizzen-Stil ${k + 1} ${b.titel || ''}` }, { bild: b.bildAbstrakt, name: `Skizzen-Stil ${k + 1} ${b.titel || ''} abstrakt` }])]; }
+};
+const sichernKnopf = (art, id) => `<div class="sichern-zeile"><button class="puff sm ghost" data-akt="sichern-auf" data-art="${art}" data-id="${esc(id)}">↓ in galerie sichern</button></div>`;
+// Alle Bilder sind ausgewählt, antippen = abwählen. Der Knopf unten geht an, sobald die ausgewählten geladen sind.
+function sichernAuf(art, id) {
+  const [titel, was, alle] = SICHERN[art](id), l = alle.filter(x => x.bild && Q.tree[x.bild]).map(x => Object.assign({ an: true }, x));
+  if (!l.length) { toast('Hier sind noch keine Bilder'); return; }
+  const o = document.createElement('div'); o.className = 'sichern'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Bilder in die Galerie sichern');
+  o.innerHTML = `<div class="si-kopf"><div><div class="mono">in deine galerie · ${esc(was)}</div><div class="si-titel">${esc(titel)}</div></div><button class="si-zu" data-si="zu" aria-label="schließen">✕</button></div>
+    <div class="si-raster">${l.map((x, k) => `<button class="si-bild" data-si="bild" data-k="${k}" aria-label="${esc(x.name)}"><span>${k + 1}</span><b>✓</b></button>`).join('')}</div>
+    <div class="si-fuss"><div class="reihe" style="gap:10px"><button class="puff" data-si="los"></button><button class="puff sm ghost" data-si="alle"></button></div><div class="mono si-hilfe"></div></div>`;
+  const kachel = $$('.si-bild', o), los = o.querySelector('[data-si="los"]'), teilen = kannTeilen([new File(['x'], 'x.jpg', { type: 'image/jpeg' })]);
+  const stand = () => {
+    const an = l.filter(x => x.an && !x.fehlt), da = an.filter(x => x.datei).length, fehlt = l.filter(x => x.fehlt).length, bilder = an.length === 1 ? '1 bild' : `${an.length} bilder`;
+    l.forEach((x, k) => { kachel[k].classList.toggle('an', x.an && !x.fehlt); kachel[k].classList.toggle('fehlt', !!x.fehlt); kachel[k].setAttribute('aria-pressed', !!x.an && !x.fehlt); });
+    los.disabled = !an.length || da < an.length;
+    los.textContent = !an.length ? 'tipp bilder an' : da < an.length ? `lädt ${da} von ${an.length} …` : `${bilder} sichern`;
+    o.querySelector('[data-si="alle"]').textContent = an.length ? 'keins' : 'alle';
+    o.querySelector('.si-hilfe').textContent = (fehlt ? `${fehlt === 1 ? '1 bild lässt' : fehlt + ' bilder lassen'} sich gerade nicht laden. ` : '') + (teilen ? `dann im menü auf „${an.length === 1 ? 'Bild' : `${an.length || ''} Bilder`.trim()} sichern“ tippen` : 'die bilder werden heruntergeladen');
+  };
+  const taste = e => { if (e.key === 'Escape') zu(); };
+  let offen = true; const zu = () => { offen = false; o.remove(); document.removeEventListener('keydown', taste); };
+  o.onclick = async e => {
+    e.stopPropagation();
+    const b = e.target.closest('[data-si]'), t = b && b.dataset.si; if (!t) return;
+    if (t === 'zu') zu();
+    else if (t === 'bild') { const x = l[+b.dataset.k]; if (!x.fehlt) x.an = !x.an; stand(); }
+    else if (t === 'alle') { const an = !l.some(x => x.an && !x.fehlt); l.forEach(x => { x.an = an; }); stand(); }
+    else if (t === 'los') { const w = await sichere(l.filter(x => x.an && x.datei).map(x => x.datei)); if (!w) return; if (w.includes('✦')) zu(); toast(w); }
+  };
+  document.addEventListener('keydown', taste); document.body.appendChild(o); stand();
+  let k = 0; const lade = async () => {
+    while (offen && k < l.length) {
+      const j = k++, x = l[j];
+      try { x.datei = await dateiVon(x.bild, x.name); } catch (e) {}
+      if (!x.datei) x.fehlt = true; else bildUrl(x.bild).then(u => { if (u) kachel[j].style.backgroundImage = `url("${u}")`; });
+      if (offen) stand();
+    }
+  };
+  for (let i = 0; i < 5; i++) lade();
 }
 
 /* Bild verkleinern, bevor es hochgeladen wird */
@@ -567,7 +640,7 @@ function piece(id) {
       <div class="var ${gl.includes(x.kurz) ? 'gew' : ''} ${frOk || fin ? '' : 'gesperrt'} ${fin ? 'final' : ''}" ${frOk && !fin ? `data-akt="variante" data-id="${esc(p.id)}" data-k="${esc(x.kurz)}"` : ''}>
         ${x.bild ? `<div class="bild" data-bild="${esc(x.bild)}" data-lupe="${esc(x.bild)}" data-lupetext="${esc(x.titel)}">${x.detail ? `<div class="detail" data-bild="${esc(x.detail)}" data-lupe="${esc(x.detail)}" data-lupetext="${esc(x.titel + (x.detailText ? " – " + x.detailText : ""))}"></div>` : ""}</div>` : `<div class="bild leer"><span class="mono">bild kommt</span></div>`}
         <div class="vt">${esc(x.kurz)}${gl.includes(x.kurz) ? ' ✓' : ''}</div>${frOk && !fin ? `<div class="vh mono">${gl.includes(x.kurz) ? 'deine wahl' : gl.length ? 'tippen = dazu' : 'tippen = wählen'}</div>` : ''}<div class="vn">${esc(x.titel)}</div><div class="vx">${esc(x.text)}</div>
-      </div>`).join('')}</div>` : `<div class="leer-hinweis">Kommt nach deinen Antworten: 3 klar unterschiedliche Varianten, nur das Teil.</div>`}
+      </div>`).join('')}</div>${p.varianten.some(x => x.bild) ? sichernKnopf('varianten', p.id) : ''}` : `<div class="leer-hinweis">Kommt nach deinen Antworten: 3 klar unterschiedliche Varianten, nur das Teil.</div>`}
     ${fin ? `<div class="gewaehlt-ok"><b>✓</b><span>Steht fest – das ist dein finales Teil. Damit geht's weiter.</span></div>` : gew && (p.varianten || []).length ? `<div class="gewaehlt-ok"><b>✓</b><span>${gl.length > 1 ? `Varianten ${esc(gew)} sind deine Wahl` : `Variante ${esc(gew)} ist deine Wahl`} – gespeichert. Damit geht's weiter.<br><span class="mono grau">Weitere antippen = dazunehmen, nochmal antippen = abwählen.</span></span></div>` : ''}
     ${p.variantenNotiz ? `<div class="leer-hinweis">${esc(p.variantenNotiz)}</div>` : ''}
     ${!frOk && !fin && (p.varianten || []).length ? `<div class="leer-hinweis" style="border-style:solid">Erst die Fragen beantworten – dann wählst du hier, oder sagst, dass keine passt.</div>` : ''}
@@ -579,7 +652,7 @@ function piece(id) {
   const marks = shootMarks[p.id] || (shootMarks[p.id] = {});
   const shootingHtml = `${(shoot.bilder || []).length ? `<div class="shoot-raster">${shoot.bilder.map((b, k) => { const m = marks[k + 1];
       return `<div class="sr ${m || ''}"><div class="sr-bild" data-bild="${esc(b)}" data-lupe="${esc(b)}" data-lupetext="Bild ${k + 1}"></div><span class="sr-nr">${k + 1}</span>
-        ${shootOffen || shootOk ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; }).join('')}</div>` : ''}
+        ${shootOffen || shootOk ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="shoot-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; }).join('')}</div>${sichernKnopf('shooting', p.id)}` : ''}
     ${(shoot.konzepte || []).map(k => `<div class="karte ${k.haupt ? 'haupt' : ''}"><div class="kt">${k.haupt ? '⭐ ' : ''}${esc(k.titel)}</div><p>${esc(k.text)}</p></div>`).join('')}
     ${(shoot.shotlist || []).length ? `<div class="mono acc" style="margin-top:18px">shotlist</div>${shoot.shotlist.map((s, k) => `<div class="shot"><b>${k + 1}</b><span>${esc(s)}</span></div>`).join('')}` : ''}
     ${shoot.notiz ? `<p class="mono grau" style="margin-top:8px">${esc(shoot.notiz)}</p>` : ''}
@@ -604,8 +677,8 @@ function piece(id) {
     zuspitzen: skzHinweis('Dein Stil wird gerade enger: Die nächste Runde Beispiele kommt beim nächsten „mach alle deine Aufgaben“.'),
     gewaehlt: '', steht: '' }[skizzenStand()];
   const skizzenHtml = `${skzListe.length ? Object.entries({ teil: 'nur das teil', model: 'am model', farbe: 'in den farben vom piece' }).map(([g, titel]) => { const l = skzListe.map((b, k) => ({ b, k })).filter(x => (x.b.farbe ? 'farbe' : x.b.gruppe === 'model' ? 'model' : 'teil') === g);
-        return l.length ? `<div class="mono acc" style="margin-top:12px">${titel}</div>${skzRaster(l)}` : ''; }).join('')
-      : `<div class="leer-hinweis">Hier kommen deine Skizzen rein, gleichzeitig mit den Shooting-Bildern: das Teil von vorne und von der Seite (von hinten, wenn dort etwas Besonderes ist) – und angezogen, an einer Frau und an einem Mann, immer in anderen Posen. Dazu kommt eine Skizze in den Farben vom Piece.</div>${skzWarten}`}
+        return l.length ? `<div class="mono acc" style="margin-top:12px">${titel}</div>${skzRaster(l)}` : ''; }).join('') + sichernKnopf('skizzen', p.id)
+      : `<div class="leer-hinweis">Hier kommen deine Skizzen rein, gleichzeitig mit den Shooting-Bildern: das Teil von vorne und von der Seite (von hinten, wenn dort etwas Besonderes ist) – und angezogen, an einer Frau und an einem Mann. Jede Skizze ist eine eigene Idee und nicht dasselbe Bild in anderer Pose. Ob normal oder komplett abstrakt besser passt, entscheidet Claude pro Piece. Dazu kommt eine Skizze in den Farben vom Piece.</div>${skzWarten}`}
     ${(p.skizzen || {}).notiz ? `<p class="mono grau" style="margin-top:8px">${esc(p.skizzen.notiz)}</p>` : ''}
     ${!skzListe.length ? '' : skzOffen ? `<div class="mono acc" style="margin-top:14px">✓ dein wunsch ist bei claude – die neuen skizzen kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
       : skzOk ? `<div class="gewaehlt-ok" style="margin-top:14px"><b>✓</b><span>Skizzen stehen – du hast sie bestätigt.<br><span class="reihe" style="gap:8px;margin-top:8px;flex-wrap:wrap">${mehrKnopf('skz', p.id, '+ weitere skizzen')}<button class="puff sm ghost" data-akt="skz-wieder-auf" data-id="${esc(p.id)}">doch noch was ändern</button></span></span></div>${mehrFormular('skz', p.id)}`
@@ -802,10 +875,15 @@ function stil() {
 
 // Beispiele für deinen Stil: ♥ geben, die nächste Runde wird enger; bleibt genau eins, ist das dein Stil
 const probenHerzen = r => { const h = new Set(HERZEN.herzen || []); return (r.bilder || []).filter(b => h.has(b.id)); };
-const probenRaster = r => { const herz = new Set(HERZEN.herzen || []); return `<div class="test">${(r.bilder || []).map((b, k) => `<div class="tb skz ${herz.has(b.id) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc([`Beispiel ${k + 1}`, b.titel, b.text].filter(Boolean).join(' – '))}">
-    <span class="n">${k + 1}</span><button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${k + 1}">${herz.has(b.id) ? '♥' : '♡'}</button></div>`).join('')}</div>`; };
+const probenPaare = r => (r.bilder || []).some(b => b.bildAbstrakt); // jedes Beispiel zweimal: normal und komplett abstrakt, dieselbe Handschrift
+const probenRaster = r => { const herz = new Set(HERZEN.herzen || []), h = (b, k) => `<button class="h" data-akt="herz" data-id="${esc(b.id)}" aria-label="herz ${k + 1}">${herz.has(b.id) ? '♥' : '♡'}</button>`;
+  const seite = (b, k, bild, art) => bild ? `<div class="pa-b" data-bild="${esc(bild)}" data-lupe="${esc(bild)}" data-lupetext="${esc(`Beispiel ${k + 1}${b.titel ? ' – ' + b.titel : ''}, ${art}`)}"><span>${art}</span></div>` : '';
+  return (probenPaare(r) ? `<div class="paare">${(r.bilder || []).map((b, k) => `<div class="tb paar ${herz.has(b.id) ? 'fav' : ''}"><div class="pa-kopf"><span class="n">${k + 1}</span><b>${esc(b.titel || '')}</b>${h(b, k)}</div>
+      <div class="pa-bilder">${seite(b, k, b.bild, 'normal')}${seite(b, k, b.bildAbstrakt, 'abstrakt')}</div>${b.text ? `<p>${esc(b.text)}</p>` : ''}</div>`).join('')}</div>`
+    : `<div class="test">${(r.bilder || []).map((b, k) => `<div class="tb skz ${herz.has(b.id) ? 'fav' : ''}" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc([`Beispiel ${k + 1}`, b.titel, b.text].filter(Boolean).join(' – '))}">
+    <span class="n">${k + 1}</span>${h(b, k)}</div>`).join('')}</div>`) + sichernKnopf('beispiele', r.nr); };
 // Mischen: antippen, was von welchem Beispiel kommen soll – daraus baut Claude deinen eigenen Stil
-const MIX = ['linie', 'beine', 'kopf', 'haltung', 'kleidung', 'notizen', 'farbe'], probenMix = {};
+const MIX = ['linie', 'beine', 'kopf', 'haltung', 'kleidung', 'papier', 'notizen', 'farbe', 'abstrakte seite'], probenMix = {};
 let mixOffen = '';
 const mixVon = r => probenMix[r.nr] || (probenMix[r.nr] = {});
 const mixText = r => MIX.filter(a => (mixVon(r)[a] || []).length).map(a => `${a} von ${mixVon(r)[a].join(' + ')}`).join(', ');
@@ -835,7 +913,7 @@ function probenBox(r) {
     <div class="reihe" id="probenKnoepfe" style="margin-top:12px;gap:10px;flex-wrap:wrap">${probenKnoepfe(r)}</div></div>`;
 }
 const probenHtml = r => `<div class="skz-runde">runde ${esc(r.nr)} · ${(r.bilder || []).length} ${(r.bilder || []).length === 1 ? 'beispiel' : 'beispiele'}</div>
-    <p class="txt">${r.text ? esc(r.text) + ' ' : ''}Alles neu gezeichnet, aus dem, was dir gefällt. Gib ♥, was nach dir aussieht. Darunter kannst du mischen, was dir woran gefällt. Jede Runde wird enger, bis nur noch eins übrig ist: Das ist dann dein Stil.</p>
+    <p class="txt">${r.text ? esc(r.text) + ' ' : ''}Alles neu gezeichnet, aus dem, was dir gefällt. ${probenPaare(r) ? 'Links normal, rechts dieselbe Handschrift komplett abstrakt. ' : ''}Gib ♥, was nach dir aussieht. Darunter kannst du mischen, was dir woran gefällt. Jede Runde wird enger, bis nur noch eins übrig ist: Das ist dann dein Stil.</p>
     ${probenRaster(r)}${probenBox(r)}
     ${stilProben().length > 1 ? `<details class="alle-schritte" style="margin-top:18px"><summary class="mono">frühere runden · ${stilProben().length - 1} ▾</summary>${stilProben().slice(0, -1).reverse().map(x => `<div class="mono acc skz-art">runde ${esc(x.nr)}</div>${probenRaster(x)}`).join('')}</details>` : ''}`;
 
@@ -1028,7 +1106,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 36</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 37</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
@@ -1134,6 +1212,7 @@ document.addEventListener('click', async e => {
   const akt = knopf.dataset.akt;
   try {
     if (akt === 'neu-laden') { toast('lädt …'); await ladeAlles(); zeige(); toast('aktuell'); }
+    else if (akt === 'sichern-auf') { e.preventDefault(); sichernAuf(knopf.dataset.art, knopf.dataset.id); }
     else if (akt === 'filter') { archivFilter = knopf.dataset.f; zeige(); }
     else if (akt === 'thema') { LS.set('thema', knopf.dataset.t); seitenVeraltet(); zeige.halten = true; zeige(); toast('Look: ' + THEMEN[knopf.dataset.t]); }
     else if (akt === 'idee-zu') { ideeEntwurf.passtZu = knopf.dataset.id; }
