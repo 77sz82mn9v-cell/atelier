@@ -1,7 +1,7 @@
 // Atelier – Offline-Speicher für den App-Code (keine Inhalte: die liegen im privaten Repo)
 // Code immer zuerst frisch aus dem Netz holen, nur offline aus dem Speicher.
-const V = 'atelier-v34';
-const SHELL = ['./', 'index.html', 'app.css?v=34', 'app.js?v=34', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const V = 'atelier-v35';
+const SHELL = ['./', 'index.html', 'app.css?v=35', 'app.js?v=35', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });

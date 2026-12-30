@@ -354,8 +354,8 @@ body .test .tb.skz{height:230px;background-color:#fff;background-size:contain;ba
 /* Dunkler Look: Karten und Linien hatten dort keine Farbe (helle Schrift auf Weiß) */
 body:not(.hell){--karte:#171717;--linie:rgba(255,255,255,.18);--leise:#a5a199}
 .schritt-sek.info>summary .tt{white-space:normal!important}
-/* v34: Skizze links, dieselbe in den Farben vom Piece rechts daneben */
-.shoot-raster.paare .sr{grid-column:1}.shoot-raster.paare .sr.farbe{grid-column:2}
+/* v35: die eine Farb-Version vom Piece groß über beide Spalten */
+.shoot-raster.gross .sr{grid-column:1/-1}
 .skz-runde{margin-top:10px;font:800 24px/1.05 Syne,sans-serif;text-transform:uppercase}
 .puff:disabled{opacity:.45}
 .sr.skz{display:flex;flex-direction:column}.sr.skz .sr-titel{flex:1}

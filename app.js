@@ -423,7 +423,7 @@ function fahrplan(p) {
     { st: 'Ausarbeiten', wer: 'claude', t: 'Ausarbeiten: Details, Material, Nähen', ok: !!p.ausgearbeitet },
     // Skizzen: eigener Schritt vor dem Shooting, läuft aber gleichzeitig damit (neben) – keiner der beiden wartet auf den anderen
     ...((p.skizzen || {}).nicht ? [] : [
-      { st: 'Skizzen', neben: true, wer: 'claude', t: skzNeu ? 'Skizzen nach deinem Wunsch neu zeichnen' : 'Skizzen zeichnen: nur das Teil, an Frau und Mann, dazu in den Farben vom Piece', ok: skzDa && !skzNeu },
+      { st: 'Skizzen', neben: true, wer: 'claude', t: skzNeu ? 'Skizzen nach deinem Wunsch neu zeichnen' : 'Skizzen zeichnen: nur das Teil, an Frau und Mann, dazu eine in den Farben vom Piece', ok: skzDa && !skzNeu },
       { st: 'Skizzen', neben: true, wer: 'du', t: 'Skizzen ansehen: „passt so“ – oder ♥/✕ und ändern', ok: skzDa && !skzNeu && skizzenBestaetigt(p), wo: '#skizzen' }]),
     shoot.wartetAuf ? { st: 'Shooting', wer: 'du', t: shoot.wartetAuf, ok: false } : null,
     { st: 'Shooting', wer: 'claude', t: auftrag('shooting-neu') ? 'Shooting-Bilder nach deinem Wunsch neu generieren' : 'Shooting-Bilder generieren', ok: (shoot.bilder || []).length > 0 && !auftrag('shooting-neu') },
@@ -451,7 +451,7 @@ const stilWahl = () => { const w = (AUSWAHL.skizzenStil || {}).id; return (w && 
 function skizzenStand() {
   if (skizzenStilSteht()) return 'steht';
   if (stilRunde()) return stilWahl() ? 'gewaehlt' : AUFTRAEGE.some(a => a.art === 'skizzen-stil') ? 'zuspitzen' : 'waehlen';
-  return skizzenHerzen().length ? 'beispiele' : 'herzen';
+  return skizzenHerzen().length && !neueInspos(true) ? 'beispiele' : 'herzen'; // neue Runde noch nicht angeschaut: erst deine Herzen dort
 }
 const skizzenKoennen = () => ['steht', 'gewaehlt'].includes(skizzenStand()); // Pieces zeichnet Claude erst mit deinem fertigen Stil
 function skizzenSicht(p) { const weg = new Set(((AUSWAHL.skizzenRaus || {})[p.id]) || []); return ((p.skizzen || {}).bilder || []).filter(b => !weg.has(b.bild)); }
@@ -591,19 +591,19 @@ function piece(id) {
   const skzListe = skizzenSicht(p), skzOffen = AUFTRAEGE.some(a => a.piece === p.id && a.art === 'skizzen-neu'), skzOk = !skzOffen && skizzenBestaetigt(p);
   const skzM = skzMarks[p.id] || (skzMarks[p.id] = {});
   const skzKachel = ({ b, k }) => { const m = skzM[k + 1];
-    return `<div class="sr skz ${b.farbe ? 'farbe' : ''} ${m || ''}"><div class="sr-bild" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(`Skizze ${k + 1}${b.titel ? ' – ' + b.titel : ''}`)}"></div><span class="sr-nr">${k + 1}</span>${b.titel ? `<div class="sr-titel">${esc(b.titel)}</div>` : ''}
+    return `<div class="sr skz ${m || ''}"><div class="sr-bild" data-bild="${esc(b.bild)}" data-lupe="${esc(b.bild)}" data-lupetext="${esc(`Skizze ${k + 1}${b.titel ? ' – ' + b.titel : ''}`)}"></div><span class="sr-nr">${k + 1}</span>${b.titel ? `<div class="sr-titel">${esc(b.titel)}</div>` : ''}
       ${skzOffen || skzOk ? '' : `<div class="sr-knoepfe"><button class="${m === 'mag' ? 'an' : ''}" data-akt="skz-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="mag">♥ gefällt</button><button class="${m === 'raus' ? 'an' : ''}" data-akt="skz-mark" data-id="${esc(p.id)}" data-k="${k + 1}" data-m="raus">✕ raus</button></div>`}</div>`; };
-  // Farb-Versionen (farbe: true) stehen rechts neben ihrer Skizze
-  const skzRaster = l => { const paare = l.some(x => x.b.farbe); return `<div class="shoot-raster ${paare ? 'paare' : ''}">${paare ? '<div class="mono grau">dein stil</div><div class="mono grau">in farbe</div>' : ''}${l.map(skzKachel).join('')}</div>`; };
+  // Eine Farb-Version pro Piece (farbe: true) steht groß am Ende; mehr davon nur, wenn du es im Feld darunter sagst
+  const skzRaster = l => `<div class="shoot-raster ${l.length === 1 && l[0].b.farbe ? 'gross' : ''}">${l.map(skzKachel).join('')}</div>`;
   const skzHinweis = (t, knopf = '') => `<div class="leer-hinweis" style="border-style:solid">${t}</div>${knopf}`;
   const skzWarten = { herzen: skizzenRunde() ? skzHinweis('Vorher braucht Claude deinen Stil: Gib in der Skizzen-Runde allen ein ♥, die dir gefallen.', `<a class="puff sm" style="margin-top:12px" href="#/stil/${esc(skizzenRunde())}" data-akt="zur-runde" data-r="${esc(skizzenRunde())}">zur skizzen-runde →</a>`) : '',
     beispiele: skzHinweis(`Aus deinen ${skizzenHerzen().length} ♥ zeichnet Claude zuerst 10 Beispiele für deinen eigenen Stil – sobald du sagst: „mach alle deine Aufgaben“.`),
     waehlen: skzHinweis('Vorher noch dein Stil: Gib bei den Beispielen ♥, bis nur noch eins übrig ist.', '<a class="puff sm" style="margin-top:12px" href="#/stil/skizzenstil" data-akt="zur-runde" data-r="skizzenstil">zu den beispielen →</a>'),
     zuspitzen: skzHinweis('Dein Stil wird gerade enger: Die nächste Runde Beispiele kommt beim nächsten „mach alle deine Aufgaben“.'),
     gewaehlt: '', steht: '' }[skizzenStand()];
-  const skizzenHtml = `${skzListe.length ? Object.entries({ teil: 'nur das teil', model: 'am model' }).map(([g, titel]) => { const l = skzListe.map((b, k) => ({ b, k })).filter(x => (x.b.gruppe === 'model' ? 'model' : 'teil') === g);
+  const skizzenHtml = `${skzListe.length ? Object.entries({ teil: 'nur das teil', model: 'am model', farbe: 'in den farben vom piece' }).map(([g, titel]) => { const l = skzListe.map((b, k) => ({ b, k })).filter(x => (x.b.farbe ? 'farbe' : x.b.gruppe === 'model' ? 'model' : 'teil') === g);
         return l.length ? `<div class="mono acc" style="margin-top:12px">${titel}</div>${skzRaster(l)}` : ''; }).join('')
-      : `<div class="leer-hinweis">Hier kommen deine Skizzen rein, gleichzeitig mit den Shooting-Bildern: das Teil von vorne und von der Seite (von hinten, wenn dort etwas Besonderes ist) – und angezogen, an einer Frau und an einem Mann, immer in anderen Posen. Jede Skizze gibt es zusätzlich in den Farben vom Piece.</div>${skzWarten}`}
+      : `<div class="leer-hinweis">Hier kommen deine Skizzen rein, gleichzeitig mit den Shooting-Bildern: das Teil von vorne und von der Seite (von hinten, wenn dort etwas Besonderes ist) – und angezogen, an einer Frau und an einem Mann, immer in anderen Posen. Dazu kommt eine Skizze in den Farben vom Piece.</div>${skzWarten}`}
     ${(p.skizzen || {}).notiz ? `<p class="mono grau" style="margin-top:8px">${esc(p.skizzen.notiz)}</p>` : ''}
     ${!skzListe.length ? '' : skzOffen ? `<div class="mono acc" style="margin-top:14px">✓ dein wunsch ist bei claude – die neuen skizzen kommen beim nächsten „mach alle deine aufgaben“ hierher</div>`
       : skzOk ? `<div class="gewaehlt-ok" style="margin-top:14px"><b>✓</b><span>Skizzen stehen – du hast sie bestätigt.<br><span class="reihe" style="gap:8px;margin-top:8px;flex-wrap:wrap">${mehrKnopf('skz', p.id, '+ weitere skizzen')}<button class="puff sm ghost" data-akt="skz-wieder-auf" data-id="${esc(p.id)}">doch noch was ändern</button></span></span></div>${mehrFormular('skz', p.id)}`
@@ -833,12 +833,14 @@ function skizzenStilSektion() {
   if (!s.text && !r && !stilRunde()) return '';
   const knopf = (t, k = '') => r ? `<a class="puff sm ${k}" style="margin-top:12px" href="#/stil/${esc(r)}" data-akt="zur-runde" data-r="${esc(r)}">${t}</a>` : '';
   return `<section class="sek" id="skizzenstil"><div class="mono">dein skizzen-stil</div>
+    ${!s.text && s.richtung ? `<div class="merkmal"><div class="t">Deine Richtung</div><p>${esc(s.richtung)}</p></div>` : ''}
     ${s.text ? `<p class="txt">${esc(s.text)}</p>
       ${(s.bilder || []).length ? `<div class="reihe" style="margin-top:12px">${s.bilder.map(b => bild(b, 'position:relative;width:88px;height:120px;background-size:contain;background-repeat:no-repeat;background-color:#fff;cursor:zoom-in', '', `data-lupe="${esc(b)}"`)).join('')}</div>` : ''}
       ${(s.merkmale || []).map(m => `<div class="merkmal"><div class="t">${esc(m.titel)}</div>${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>`).join('')}
       <div class="mono grau" style="margin-top:12px;line-height:1.6">so zeichnet claude alle deine pieces – bis du sagst, dass du den stil ändern willst</div>
       ${AUFTRAEGE.some(a => a.art === 'skizzen-stil') ? `<div class="mono acc" style="margin-top:12px">✓ dein wunsch ist bei claude</div>` : `<div id="skzStilBox" style="margin-top:12px"><button class="puff sm ghost" data-akt="skzstil-auf">stil ändern →</button></div>`}`
     : stilRunde() ? probenHtml(stilRunde())
+    : h && neueInspos(true) ? `<p class="txt">Deine ${h} ♥ sind angekommen. Jetzt noch die neue Runde: Gib den ${neueInspos(true)} neuen Skizzen ♥, dann zeichnet Claude dir 10 Beispiele für deinen ganz eigenen Stil.</p>${knopf('zur neuen runde ↓')}`
     : h ? `<p class="txt">Du hast schon ${h} ♥ gegeben. Sag „mach alle deine Aufgaben“, dann zeichnet Claude daraus 10 Beispiele für deinen ganz eigenen Stil. Weitere Herzen gehen bis dahin jederzeit.</p>${knopf('zur skizzen-runde ↓', 'ghost')}`
     : `<p class="txt">Gibt’s noch nicht. Gib in der Skizzen-Runde allen ein ♥, die dir gefallen. Daraus zeichnet Claude 10 Beispiele, und du wählst, bis nur noch eins übrig ist: dein Stil.</p>${knopf('zur skizzen-runde ↓')}`}
   </section>`;
@@ -926,7 +928,7 @@ const skzKnopf = id => skzWunsch(id) ? 'an claude schicken' : Object.values(skzM
 function skzZahl(id) { const m = Object.values(skzMarks[id] || {}), z = w => m.filter(x => x === w).length; return `${z('mag')} ♥ · ${z('raus')} raus${z('raus') ? ' (ohne Text fliegen sie nur raus, mit Text macht Claude bessere)' : ''} · ${skzExtra[id] || 0} extra`; }
 function skzStand(id) { const f = $('.seite:not([hidden]) #skzAendern'); if (f) { f.querySelector('#skzZahl').textContent = skzZahl(id); f.querySelector('[data-akt="skz-speichern"]').textContent = skzKnopf(id); } }
 function skizzenFormular(p) {
-  const bausteine = ['mehr frau', 'mehr mann', 'andere pose', 'mehr bewegung', 'von hinten dazu', 'mehr details', 'weniger linien', 'näher am echten teil'];
+  const bausteine = ['mehr in farbe', 'mehr frau', 'mehr mann', 'andere pose', 'mehr bewegung', 'von hinten dazu', 'mehr details', 'weniger linien', 'näher am echten teil'];
   const e = skzExtra[p.id] || 0, fs = formStand('skzAendern', p.id);
   return `<div class="eingabe klein shoot-form wunsch-form" id="skzAendern" data-id="${esc(p.id)}"><div class="mono acc">gefallen dir die skizzen? passt alles: einfach „passt so“. sonst ✕ markieren, extra skizzen wählen oder sagen, was anders sein soll.</div>
     <div class="mono" id="skzZahl" style="margin-top:6px">${esc(skzZahl(p.id))}</div>
@@ -953,6 +955,7 @@ document.addEventListener('toggle', e => { const d = e.target; if (!d.matches ||
 const rundeInfo = (liste, h, nix) => `${liste.length} ${istSkizze(liste[0]) ? 'skizzen' : 'inspos'} · ${h} ♥${nix ? ' · keins gefällt dir – verschwindet bei der nächsten Suche' : h ? '' : ' · noch nicht angeschaut'}`;
 // Nach einem Herz ziehen Zähler und „dein skizzen-stil“ sofort mit, ohne dass die Seite springt
 function herzZahlen(knopf) {
+  const oben = knopf.getBoundingClientRect().top; // das angetippte Herz bleibt an seiner Stelle, auch wenn sich darüber etwas ändert
   const alle = D.inspos || [], herz = new Set(HERZEN.herzen || []), d = knopf.closest('details.inspo-runde');
   if (d) {
     const l = alle.filter(i => rundeVon(i) === d.dataset.runde), h = l.filter(i => herz.has(i.id)).length, nix = !h && (HERZEN.keins || []).includes(d.dataset.runde);
@@ -963,8 +966,9 @@ function herzZahlen(knopf) {
   const sek = $('.seite:not([hidden]) #skizzenstil');
   if (knopf.closest('#skizzenstil')) probenStand();
   if (sek && !skizzenStilSteht() && !stilRunde() && alle.some(i => i.id === knopf.dataset.id && istSkizze(i))) {
-    const y = knopf.getBoundingClientRect().top; sek.outerHTML = skizzenStilSektion(); window.scrollBy(0, knopf.getBoundingClientRect().top - y);
+    sek.outerHTML = skizzenStilSektion();
   }
+  if (knopf.isConnected) window.scrollBy(0, knopf.getBoundingClientRect().top - oben);
 }
 function inspoTage() {
   const alle = D.inspos || []; if (!alle.length) return '';
@@ -989,9 +993,9 @@ function inspoTage() {
   // Skizzen-Runden zeigen Zeichen-Arten: nach Art sortiert, ganze Bilder statt Ausschnitt
   const skzKacheln = l => Object.entries({ teil: 'nur das teil', model: 'am model', du: 'von dir geschickt' }).map(([a, titel]) => { const x = l.filter(y => (y.b.gruppe || 'model') === a); return x.length ? `<div class="mono acc skz-art">${titel} · ${x.length}</div>${kacheln(x)}` : ''; }).join('');
   return leiste + gruppen.map((g, k) => { const liste = g.liste, t = tagVon(g), h = liste.filter(i => herz.has(i.id)).length, nix = !h && keins.has(g.r), skz = istSkizze(liste[0]);
-    const amTag = gruppen.filter(x => tagVon(x) === t), nr = amTag.length - amTag.indexOf(g);
+    const amTag = gruppen.filter(x => tagVon(x) === t && istSkizze(x.liste[0]) === skz), nr = amTag.length - amTag.indexOf(g);
     return `<details class="sek inspo-runde ${h || nix ? '' : 'ungesehen'} ${nix ? 'keins' : ''}" ${k === 0 ? 'id="neu"' : ''} data-runde="${esc(g.r)}" ${inspoOffen.has(g.r) ? 'open' : ''}><summary>
-      <div class="runde-kopf"><span class="runde-datum ${skz ? 'lang' : ''}">${tagLabel(t)}${skz ? ' · skizzen' : amTag.length > 1 ? ` · runde ${nr}` : ''}</span>${h || nix ? '' : '<span class="runde-neu">neu</span>'}<span class="runde-pfeil">▾</span></div>
+      <div class="runde-kopf"><span class="runde-datum ${skz ? 'lang' : ''}">${tagLabel(t)}${skz ? ` · skizzen${amTag.length > 1 ? ' ' + nr : ''}` : amTag.length > 1 ? ` · runde ${nr}` : ''}</span>${h || nix ? '' : '<span class="runde-neu">neu</span>'}<span class="runde-pfeil">▾</span></div>
       <div class="runde-info">${rundeInfo(liste, h, nix)}</div></summary>
       ${skz ? `<p class="txt">Hier geht’s nur um die Art zu zeichnen, nicht um die Klamotte. Gib allen ein ♥, die dir gefallen – aus Linie, Farbe und Haltung zeichnet Claude dir danach 10 Beispiele für deinen eigenen Stil. Bild antippen = groß ansehen.</p>` : k === ersteMode ? `<p class="txt">Von Claude – crazy, aber tragbar. Herz = mehr davon. Ungelikte verschwinden bei der nächsten Runde (wenn du hier mindestens eins gelikt hast – oder „keins gefällt mir“ gedrückt hast).</p>` : ''}
       ${(skz ? skzKacheln : kacheln)(liste.map((b, n) => ({ b, n })))}
@@ -1009,7 +1013,7 @@ function setup() {
   <label class="feld"><span class="mono acc">privates repo</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(c.repo || 'atelier-daten')}"></label>
   <label class="feld"><span class="mono acc">schlüssel (token)</span><input id="fToken" type="password" autocomplete="off" placeholder="${c.token ? '•••••• gespeichert' : 'github_pat_…'}"></label>
   <div class="reihe" style="margin-top:20px"><button class="puff" data-akt="verbinden">verbinden</button>${c.token ? '<button class="puff sm ghost" data-akt="trennen">trennen</button>' : ''}</div>
-  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 34</div>
+  <div class="naechster" style="margin-top:34px"><div class="mono acc">look · app-version 35</div>
     <div class="thema">${Object.entries(THEMEN).map(([k, n]) => `<button class="puff sm ${thema() === k ? '' : 'ghost'}" data-akt="thema" data-t="${k}">${n}</button>`).join('')}</div></div>
   <div class="naechster" style="margin-top:24px"><div class="mono acc">als app aufs iphone</div>
     <p class="txt">In Safari: Teilen-Symbol → „Zum Home-Bildschirm“. Dann startet Atelier im Vollbild mit eigenem Icon.</p></div>`;
