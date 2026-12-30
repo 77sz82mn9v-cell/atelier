@@ -342,3 +342,20 @@ details.inspo-runde[open] .runde-pfeil{transform:none}
 details.inspo-runde[open]>summary{margin-bottom:10px}
 .runde-kopf .runde-datum{min-width:0}.runde-datum.lang{font-size:22px}
 .var .bild .detail{position:absolute;right:-6px;bottom:-8px;width:54px;height:54px;border-radius:50%;background:#1b1b1b center/cover;border:2px solid var(--acc,#e8ff3a);box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:zoom-in}
+/* v34: Skizzen – ganze Zeichnung zeigen statt Ausschnitt, zwei pro Reihe zum genau Hinsehen */
+.test:has(.tb.skz){grid-template-columns:1fr 1fr}
+body .test .tb.skz{height:230px;background-color:#fff;background-size:contain;background-repeat:no-repeat;box-shadow:0 6px 16px rgba(60,40,20,.14)}
+.skz-art{margin-top:22px}
+.sr.skz{background:#fff}
+.sr.skz .sr-bild{background-size:contain;background-repeat:no-repeat;background-color:#fff}
+.sr-titel{padding:7px 10px;font:600 13px 'Bricolage Grotesque',sans-serif;color:#000;border-top:1px solid #eee}
+.fahrplan .nebenher{margin-top:16px;padding-top:14px;border-top:1px dashed var(--linie,#444)}
+.leer-hinweis[style*="border-style:solid"]{border-width:1.5px;border-radius:14px;padding:11px 14px}
+/* Dunkler Look: Karten und Linien hatten dort keine Farbe (helle Schrift auf Weiß) */
+body:not(.hell){--karte:#171717;--linie:rgba(255,255,255,.18);--leise:#a5a199}
+.schritt-sek.info>summary .tt{white-space:normal!important}
+/* v34: Skizze links, dieselbe in den Farben vom Piece rechts daneben */
+.shoot-raster.paare .sr{grid-column:1}.shoot-raster.paare .sr.farbe{grid-column:2}
+.skz-runde{margin-top:10px;font:800 24px/1.05 Syne,sans-serif;text-transform:uppercase}
+.puff:disabled{opacity:.45}
+.sr.skz{display:flex;flex-direction:column}.sr.skz .sr-titel{flex:1}
